@@ -1,99 +1,139 @@
-import "dotenv/config";
-import dotenv from "dotenv";
+import {config,assertConfig,root} from "./config.js";
 import path from "node:path";
 import fs from "node:fs";
-import { fileURLToPath } from "node:url";
+import {randomBytes,timingSafeEqual,createHash} from "node:crypto";
+import {pathToFileURL} from "node:url";
 import express from "express";
-import cors from "cors";
-import { db, save, id, COLLECTIONS } from "./db.js";
-import { runCommand } from "./parser.js";
-import { buildReport } from "./report.js";
-import { sarvamTTS, SPEAKERS } from "./sarvam.js";
-import { sseHandler, startScheduler, broadcast } from "./scheduler.js";
-import { haConfigured, haCallService } from "./ha.js";
+import {db,transaction,id,COLLECTIONS} from "./db.js";
+import {runCommand} from "./parser.js";
+import {buildReport} from "./report.js";
+import {sarvamTTS,SPEAKERS} from "./sarvam.js";
+import {sseHandler,startScheduler,recordReport,broadcast} from "./scheduler.js";
+import {haConfigured,haEntities,haCallService} from "./ha.js";
+import {llmConfigured,chatCompletion} from "./llm.js";
+import {computeMood} from "./mood.js";
+import {error,object,str,prefsPatch,itemPatch,LANGS} from "./validation.js";
 
-dotenv.config({ path: path.join(process.cwd(), "..", ".env") });
-const here = path.dirname(fileURLToPath(import.meta.url));
-const app = express();
-app.use(cors());
-app.use(express.json({ limit: "1mb" }));
-
-app.get("/api/health", (req, res) => res.json({
-  ok: true, app: "ragavan", version: "1.0.0",
-  sarvamConfigured: Boolean(process.env.SARVAM_API_KEY),
-  haConfigured: haConfigured(), speakers: SPEAKERS, time: new Date().toISOString()
-}));
-
-app.get("/api/prefs", (req, res) => res.json(db().prefs));
-app.put("/api/prefs", (req, res) => { Object.assign(db().prefs, req.body || {}); save(); res.json(db().prefs); });
-
-// Generic CRUD for every collection: messages, tasks, reminders, events, notes, moodHistory, voiceLog
-for (const name of COLLECTIONS) {
-  app.get(`/api/${name}`, (req, res) => res.json(db()[name]));
-  app.post(`/api/${name}`, (req, res) => {
-    const item = { id: id(), createdAt: new Date().toISOString(), ...(req.body || {}) };
-    db()[name].push(item); save(); res.status(201).json(item);
+export function createApp(){
+ assertConfig();db();
+ const app=express();app.disable("x-powered-by");
+ const sessions=new Map(),rate=new Map();
+ const now=()=>Date.now();
+ const digest=s=>createHash("sha256").update(s).digest();
+ const token=req=>req.headers.cookie?.split(";").map(x=>x.trim()).find(x=>x.startsWith("ragavan_session="))?.slice(16);
+ const authorized=req=>!config.password||Boolean(sessions.get(token(req))>now());
+ const cookie=(res,t,maxAge)=>res.cookie("ragavan_session",t,{httpOnly:true,sameSite:"strict",secure:config.secure,path:"/",maxAge});
+ function throttle(req,kind,limit){
+  const key=kind+":"+req.ip;const t=now();
+  for(const [k,v] of rate)if(v.until<=t)rate.delete(k);
+  const record=rate.get(key)||{n:0,until:t+60000};
+  if(++record.n>limit)throw error("Too many requests; retry in a minute",429);
+  rate.set(key,record);
+ }
+ app.use((req,res,next)=>{
+  res.set({"X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer",
+   "Content-Security-Policy":"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+   "Permissions-Policy":"microphone=(self), camera=(), geolocation=()"});
+  next();
+ });
+ app.use("/api",(req,res,next)=>{
+  res.set("Cache-Control","no-store");
+  // Browser cross-origin writes are denied, even in unauthenticated loopback mode.
+  const origin=req.headers.origin;
+  if(origin&&origin!==(config.origin||req.protocol+"://"+req.get("host")))return next(error("Cross-origin request denied",403));
+  if(req.get("sec-fetch-site")==="cross-site")return next(error("Cross-site request denied",403));
+  // Mitigate public DNS rebinding in passwordless local mode.
+  // Local dev proxy forwards the localhost host; configured production uses auth.
+  if(!config.password&&!/^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(req.get("host")||""))return next(error("Local host required",403));
+  if(!["GET","HEAD","OPTIONS"].includes(req.method)&&!req.is("application/json"))return next(error("JSON content type required",415));
+  next();
+ });
+ app.use(express.json({limit:"32kb"}));
+ const asyncRoute=fn=>(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next);
+ app.get("/api/health",(_,res)=>res.json({ok:true,app:"ragavan",version:"2.0.0"}));
+ app.get("/api/session",(req,res)=>res.json({required:!!config.password,authenticated:authorized(req)}));
+ app.post("/api/login",(req,res)=>{
+  throttle(req,"login",6);
+  const pass=str(object(req.body).password,1024);
+  if(config.password&&!timingSafeEqual(digest(pass),digest(config.password)))throw error("Invalid password",401);
+  for(const [k,v] of sessions)if(v<=now())sessions.delete(k);
+  const t=randomBytes(32).toString("hex");sessions.set(t,now()+12*3600000);cookie(res,t,12*3600000);
+  res.json({authenticated:true});
+ });
+ app.post("/api/logout",(req,res)=>{sessions.delete(token(req));cookie(res,"",0);res.json({ok:true})});
+ app.use("/api",(req,res,next)=>{
+  if(!authorized(req))return next(error("Sign in required",401));
+  req.isAuthorized=()=>authorized(req);
+  if(!["GET","HEAD"].includes(req.method))throttle(req,"write",240);
+  next();
+ });
+ app.get("/api/capabilities",(_,res)=>res.json({sarvamConfigured:!!process.env.SARVAM_API_KEY,haConfigured:haConfigured(),haEntities:haEntities(),llmConfigured:llmConfigured(),speakers:SPEAKERS,timezone:config.timezone}));
+ app.get("/api/prefs",(_,res)=>res.json(db().prefs));
+ app.put("/api/prefs",(req,res)=>{const patch=prefsPatch(req.body);res.json(transaction(d=>{Object.assign(d.prefs,patch);return d.prefs}))});
+ app.post("/api/mood/apply",(req,res)=>{
+  const patch=prefsPatch(req.body);
+  if(Object.keys(patch).some(k=>!["energy","joy","calm","focus","comfort","social","light","temp"].includes(k)))throw error("Only mood sliders accepted");
+  const item=transaction(d=>{Object.assign(d.prefs,patch);const m=computeMood(d.prefs);
+   Object.assign(d.prefs,{mood:m.mood,expression:m.expression});
+   const entry={id:id(),...m,at:new Date().toISOString()};d.moodHistory.push(entry);return {entry,prefs:d.prefs}});
+  broadcast("mood",item.entry);res.json(item);
+ });
+ for(const name of COLLECTIONS){
+  app.get("/api/"+name,(_,res)=>res.json(db()[name]));
+  app.post("/api/"+name,(req,res)=>{
+   const patch=itemPatch(name,req.body,true);
+   const item=transaction(d=>{if(d[name].length>=1000)throw error("Collection limit reached",409);const item={id:id(),createdAt:new Date().toISOString(),done:false,...patch};d[name].push(item);return item});res.status(201).json(item);
   });
-  app.patch(`/api/${name}/:id`, (req, res) => {
-    const item = db()[name].find(x => x.id === req.params.id);
-    if (!item) return res.status(404).json({ error: "not found" });
-    Object.assign(item, req.body || {}); save(); res.json(item);
+  app.patch("/api/"+name+"/:id",(req,res)=>{
+   const patch=itemPatch(name,req.body);
+   res.json(transaction(d=>{const item=d[name].find(i=>i.id===req.params.id);if(!item)throw error("Not found",404);Object.assign(item,patch);if(name==="reminders"&&Object.hasOwn(patch,"at"))item.fired=false;return item}));
   });
-  app.delete(`/api/${name}/:id`, (req, res) => {
-    db()[name] = db()[name].filter(x => x.id !== req.params.id); save(); res.json({ ok: true });
+  app.delete("/api/"+name+"/:id",(req,res)=>{transaction(d=>{const i=d[name].findIndex(x=>x.id===req.params.id);if(i<0)throw error("Not found",404);d[name].splice(i,1)});res.json({ok:true})});
+  app.delete("/api/"+name,(_,res)=>{transaction(d=>{d[name]=[]});res.json({ok:true})});
+ }
+ app.get("/api/export",(_,res)=>res.json(db()));
+ app.post("/api/command",asyncRoute(async(req,res)=>{
+  const body=object(req.body),text=str(body.text,2000),lang=body.lang||db().prefs.lang;
+  if(!LANGS.includes(lang))throw error("Invalid language");
+  const scratch=structuredClone(db());
+  let out=runCommand(text,scratch,lang);
+  if(out.ha){
+   try{const ack=await haCallService(out.ha.domain,out.ha.service);out={...out,reply:({ml:"ഹോം അസിസ്റ്റന്റ് അഭ്യർത്ഥന സ്വീകരിച്ചു.",manglish:"Home Assistant request sweekarichu.",en:"Home Assistant accepted the service request."})[lang],ha:ack}}
+   catch(e){out={...out,intent:"DEVICE_ERROR",mood:"thinking",expression:"q",reply:({ml:"ഉപകരണ അഭ്യർത്ഥന പരാജയപ്പെട്ടു: ",manglish:"Device request paraajayappettu: ",en:"Device request failed: "})[lang]+(e.status?e.message:"Connection failed"),ha:null}}
+  }else if(out.intent==="UNKNOWN"&&db().prefs.llmEnabled){
+   try{out={...out,reply:await chatCompletion(text,lang,db().prefs.mood),intent:"LLM",mood:"calm",expression:"front"}}
+   catch(e){out={...out,reply:out.reply+" (LLM unavailable: "+(e.status?e.message:"connection failed")+")",intent:"LLM_ERROR"}}
+  }
+  const messages=transaction(d=>{
+   for(const [name,key] of [["tasks","task"],["reminders","reminder"],["notes","note"]])if(out[key]){if(d[name].length>=1000)throw error("Collection limit reached",409);d[name].push(out[key])}
+   if(out.ha?.accepted)d.prefs[out.ha.pref]=out.ha.value;
+   Object.assign(d.prefs,{mood:out.mood,expression:out.expression});
+   const at=new Date().toISOString(),user={id:id(),role:"user",text,at},assistant={id:id(),role:"ragavan",text:out.reply,intent:out.intent,at};
+   d.messages.push(user,assistant);
+   if(d.prefs.voiceLogEnabled)d.voiceLog.push({id:id(),heard:text,intent:out.intent,at});
+   d.moodHistory.push({id:id(),mood:out.mood,expression:out.expression,reason:"Command: "+out.intent,at});
+   return [user,assistant];
   });
-  app.delete(`/api/${name}`, (req, res) => { db()[name] = []; save(); res.json({ ok: true }); });
+  res.json({...out,messages});
+ }));
+ app.get("/api/report",(req,res)=>{const lang=req.query.lang||db().prefs.lang;if(!LANGS.includes(lang))throw error("Invalid language");res.json({text:buildReport(db(),lang)})});
+ app.post("/api/report/now",(_,res)=>res.json(recordReport()));
+ app.post("/api/tts/sarvam",asyncRoute(async(req,res)=>{throttle(req,"tts",30);const audio=await sarvamTTS(object(req.body));res.type("audio/mpeg").send(audio)}));
+ app.post("/api/ha/call-service",asyncRoute(async(req,res)=>{throttle(req,"ha",15);const {domain,service}=object(req.body);const ack=await haCallService(domain,service);transaction(d=>{d.prefs[ack.pref]=ack.value});res.json(ack)}));
+ app.get("/api/events/stream",sseHandler);
+ app.use("/api",(_,res)=>res.status(404).json({error:"Unknown API route"}));
+ const dist=path.join(root,"client","dist");
+ if(fs.existsSync(dist)){app.use(express.static(dist));app.get("/",(_,res)=>res.sendFile(path.join(dist,"index.html")))}
+ app.use((e,req,res,next)=>{
+  if(res.headersSent)return next(e);
+  const status=Number.isInteger(e.status)&&e.status>=400&&e.status<=599?e.status:500;
+  if(status===500)console.error("Request failed:",e.name);
+  res.status(status).json({error:status===500?"Internal server error":e.message});
+ });
+ return app;
 }
-
-// Command engine: typed, chip, or voice text in -> reply + intent + expression out
-app.post("/api/command", (req, res) => {
-  const { text, lang } = req.body || {};
-  const data = db();
-  const out = runCommand(text, data, lang || data.prefs.lang);
-  data.messages.push(
-    { id: id(), role: "user", text: String(text || ""), at: new Date().toISOString() },
-    { id: id(), role: "ragavan", text: out.reply, intent: out.intent, at: new Date().toISOString() }
-  );
-  data.voiceLog.push({ id: id(), heard: String(text || ""), intent: out.intent, at: new Date().toISOString() });
-  save();
-  if (out.ha && haConfigured()) haCallService(out.ha.domain, out.ha.service).catch(() => {});
-  res.json(out);
-});
-
-app.get("/api/report", (req, res) => res.json({ text: buildReport(db(), req.query.lang || db().prefs.lang) }));
-app.post("/api/report/now", (req, res) => {
-  const text = buildReport(db(), db().prefs.lang);
-  broadcast("report", { id: id(), text, at: new Date().toISOString() });
-  res.json({ text });
-});
-
-// Sarvam Bulbul Malayalam TTS (key server-side only)
-app.post("/api/tts/sarvam", async (req, res) => {
-  try {
-    const audio = await sarvamTTS(req.body || {});
-    res.setHeader("Content-Type", "audio/mpeg");
-    res.send(audio);
-  } catch (e) { res.status(e.status || 502).json({ error: e.message }); }
-});
-
-// Home Assistant
-app.post("/api/ha/call-service", async (req, res) => {
-  try { res.json(await haCallService(req.body.domain, req.body.service, req.body.data || {})); }
-  catch (e) { res.status(e.status || 502).json({ error: e.message }); }
-});
-
-// Live push: hourly reports + due reminders
-app.get("/api/events/stream", sseHandler);
-
-// Production: serve built client
-const dist = path.join(here, "..", "..", "client", "dist");
-if (fs.existsSync(dist)) {
-  app.use(express.static(dist));
-  app.get("*", (req, res) => res.sendFile(path.join(dist, "index.html")));
+if(process.argv[1]&&import.meta.url===pathToFileURL(path.resolve(process.argv[1])).href){
+ const app=createApp(),server=app.listen(config.port,config.host,()=>console.log("Ragavan listening on "+config.host+":"+config.port));
+ const stop=startScheduler();
+ for(const signal of ["SIGINT","SIGTERM"])process.once(signal,()=>{stop();server.close(()=>process.exit(0));setTimeout(()=>process.exit(0),5000).unref()});
 }
-
-const PORT = process.env.PORT || 8787;
-app.listen(PORT, () => {
-  startScheduler();
-  console.log(`Ragavan server http://localhost:${PORT}  sarvam=${Boolean(process.env.SARVAM_API_KEY)} ha=${haConfigured()}`);
-});

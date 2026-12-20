@@ -1,12 +1,13 @@
 export function timeStr(lang, d = new Date()) {
-  return d.toLocaleTimeString(lang === "en" ? "en-IN" : "ml-IN", { hour: "numeric", minute: "2-digit" });
+  return d.toLocaleTimeString(lang === "en" ? "en-IN" : "ml-IN", { hour: "numeric", minute: "2-digit", timeZone: process.env.TZ || "Asia/Kolkata" });
 }
 export function buildReport(data, lang = "ml") {
   const now = new Date();
   const pending = data.tasks.filter(t => !t.done);
-  const today = now.toDateString();
-  const rems = data.reminders.filter(r => !r.done && new Date(r.at).toDateString() === today);
-  const evs = data.events.filter(e => new Date(e.at).toDateString() === today);
+  const day = d => new Intl.DateTimeFormat("en-CA",{timeZone:process.env.TZ||"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).format(d);
+  const today = day(now);
+  const rems = data.reminders.filter(r => !r.done && day(new Date(r.at)) === today);
+  const evs = data.events.filter(e => day(new Date(e.at)) === today);
   if (lang === "en") {
     return `Report. Time is ${timeStr(lang, now)}. ${pending.length} pending task${pending.length === 1 ? "" : "s"}` +
       (pending.length ? `: ${pending.slice(0, 3).map(t => t.title).join(", ")}.` : ".") +

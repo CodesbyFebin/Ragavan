@@ -1,38 +1,42 @@
+import "./config.js";
 import fs from "node:fs";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const dataDir = process.env.DATA_DIR || path.join(here, "..", "data");
-const dbFile = path.join(dataDir, "db.json");
-
-const seed = () => ({
-  prefs: {
-    lang: "ml", expression: "happy", accessory: "none", background: "white",
-    bubble: true, engine: "auto", speaker: "shubh", hourly: true,
-    mood: "happy", energy: 70, joy: 80, calm: 60, focus: 55,
-    wakePhrase: "rakavooo", haLights: false, haFan: false, haMusic: false
-  },
-  messages: [], tasks: [], reminders: [], events: [], notes: [],
-  moodHistory: [], voiceLog: []
+const here=path.dirname(fileURLToPath(import.meta.url));
+const dir=path.resolve(process.env.DATA_DIR||path.join(here,"..","data"));
+const dbFile=path.join(dir,"db.json");
+export const COLLECTIONS=["messages","tasks","reminders","events","notes","moodHistory","voiceLog"];
+const seed=()=>({
+  schemaVersion:2,
+  prefs:{lang:"ml",expression:"happy",accessory:"none",background:"white",bubble:true,
+    engine:"auto",speaker:"shubh",hourly:true,autoVoice:false,llmEnabled:false,voiceLogEnabled:false,
+    mood:"happy",energy:70,joy:80,calm:60,focus:55,comfort:70,social:55,light:65,temp:26,
+    wakePhrase:"rakavooo",haLights:false,haFan:false,haMusic:false},
+  ...Object.fromEntries(COLLECTIONS.map(n=>[n,[]]))
 });
-
-let cache = null;
-export function db() {
-  if (cache) return cache;
-  fs.mkdirSync(dataDir, { recursive: true });
-  if (fs.existsSync(dbFile)) {
-    try { cache = { ...seed(), ...JSON.parse(fs.readFileSync(dbFile, "utf8")) }; }
-    catch { cache = seed(); }
-  } else { cache = seed(); save(); }
+let cache;
+function persist(data){
+  fs.mkdirSync(dir,{recursive:true,mode:0o700});
+  const tmp=dbFile+"."+randomUUID()+".tmp";
+  try{fs.writeFileSync(tmp,JSON.stringify(data,null,2),{mode:0o600,flag:"wx"});fs.renameSync(tmp,dbFile)}
+  finally{if(fs.existsSync(tmp))fs.unlinkSync(tmp)}
+}
+export function db(){
+  if(cache)return cache;
+  const initial=seed();
+  if(fs.existsSync(dbFile)){
+    const existing=JSON.parse(fs.readFileSync(dbFile,"utf8"));
+    if(!existing||typeof existing!=="object"||Array.isArray(existing)||COLLECTIONS.some(n=>existing[n]!==undefined&&!Array.isArray(existing[n])))throw new Error("Invalid database; restore a known-good backup before starting.");
+    cache={...initial,...existing,schemaVersion:2,prefs:{...initial.prefs,...existing.prefs}};
+  }else{persist(initial);cache=initial}
   return cache;
 }
-export function save() {
-  if (!cache) cache = seed();
-  fs.mkdirSync(dataDir, { recursive: true });
-  const tmp = dbFile + ".tmp";
-  fs.writeFileSync(tmp, JSON.stringify(cache, null, 2));
-  fs.renameSync(tmp, dbFile);
+export function transaction(fn){
+  const next=structuredClone(db());
+  const result=fn(next);
+  for(const n of ["messages","moodHistory","voiceLog"]) next[n]=next[n].slice(-1000);
+  persist(next); cache=next;
+  return result;
 }
-export const id = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-export const COLLECTIONS = ["messages", "tasks", "reminders", "events", "notes", "moodHistory", "voiceLog"];
+export const id=()=>randomUUID();

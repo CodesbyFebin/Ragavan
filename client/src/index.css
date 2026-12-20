@@ -1,4 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+Malayalam:wght@400;500;600;700;800&display=swap');
 *{box-sizing:border-box}
 body{margin:0;background:#FFFFFF;color:#0E3A45;font-family:"Noto Sans Malayalam",system-ui,sans-serif}
 button{font:inherit;cursor:pointer}
@@ -71,3 +70,67 @@ header{display:flex;justify-content:space-between;align-items:center;padding:6px
 .warn{color:#B3261E;background:#FDECEA;border-radius:12px;padding:10px 12px;font-size:14px}
 pre{background:#F4F8FA;border-radius:12px;padding:12px;overflow-x:auto;font-size:12px}
 @media(max-width:560px){.stage{min-height:420px}.blob{width:270px}.logo{font-size:25px}.bubble{font-size:15px}}
+
+/* ---- Ragavan blue blob SVG life ---- */
+.rag-bob{animation:ragBob 3s ease-in-out infinite;transform-box:fill-box;transform-origin:50% 100%}
+@keyframes ragBob{
+  0%,100%{transform:scale(1.035,.955) translateY(3px)}
+  35%{transform:scale(.97,1.045) translateY(-9px)}
+  62%{transform:scale(1.01,.99) translateY(-2px)}
+}
+.rag-arm-l{animation:ragArmL .55s ease-in-out infinite alternate;transform-box:fill-box;transform-origin:92% 50%}
+.rag-arm-r{animation:ragArmR .55s ease-in-out infinite alternate;transform-box:fill-box;transform-origin:8% 50%}
+@keyframes ragArmL{from{transform:rotate(9deg)}to{transform:rotate(-24deg)}}
+@keyframes ragArmR{from{transform:rotate(-9deg)}to{transform:rotate(24deg)}}
+.rag-eyes{transform-box:fill-box;transform-origin:center;transition:transform .12s ease}
+.rag-float{animation:ragFloat 2.6s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+.rag-float-2{animation:ragFloat 3.1s ease-in-out .5s infinite;transform-box:fill-box;transform-origin:center}
+.rag-float-3{animation:ragFloat 2.2s ease-in-out 1s infinite;transform-box:fill-box;transform-origin:center}
+.rag-drip{animation:ragDrip 1.8s ease-in infinite;transform-box:fill-box;transform-origin:center}
+.rag-pulse{animation:ragPulse 1.4s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+@keyframes ragFloat{0%,100%{transform:translateY(0) rotate(-3deg);opacity:.95}50%{transform:translateY(-12px) rotate(4deg);opacity:1}}
+@keyframes ragDrip{0%{transform:translateY(0);opacity:0}25%{opacity:1}100%{transform:translateY(20px);opacity:0}}
+@keyframes ragPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.14)}}
+
+.rag-hop{animation:ragHop .72s cubic-bezier(.34,1.56,.64,1)}
+@keyframes ragHop{
+  0%{transform:scale(1,1) translateY(0)}
+  22%{transform:scale(1.12,.82) translateY(12px)}
+  48%{transform:scale(.93,1.15) translateY(-34px)}
+  72%{transform:scale(1.07,.91) translateY(5px)}
+  100%{transform:scale(1,1) translateY(0)}
+}
+.bubble-pop{animation:bubblePop .35s cubic-bezier(.34,1.56,.64,1)}
+@keyframes bubblePop{0%{transform:scale(.86) rotate(-2deg);opacity:0}100%{transform:scale(1) rotate(0deg);opacity:1}}
+.toast-in{animation:toastIn .3s ease}
+@keyframes toastIn{from{transform:translateY(12px);opacity:0}to{transform:translateY(0);opacity:1}}
+/* checkerboard only when Transparent is explicitly chosen for stage/export */
+.stage-checker{
+  background-color:#FFFFFF;
+  background-image:
+    linear-gradient(45deg,#D8D8D8 25%,transparent 25%,transparent 75%,#D8D8D8 75%),
+    linear-gradient(45deg,#D8D8D8 25%,transparent 25%,transparent 75%,#D8D8D8 75%);
+  background-size:28px 28px;
+  background-position:0 0,14px 14px;
+}
+pre.yaml{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+
+/* ---- voice manager ---- */
+.rag-talk{animation:ragTalk .28s ease-in-out infinite alternate;transform-box:fill-box;transform-origin:50% 30%}
+@keyframes ragTalk{from{transform:scaleY(.45)}to{transform:scaleY(1.3)}}
+.wave-bar{display:inline-block;width:4px;border-radius:99px;background:var(--coral);animation:waveBar .7s ease-in-out infinite alternate}
+@keyframes waveBar{from{height:5px}to{height:20px}}
+.mic-live{animation:micLive 1.4s ease-in-out infinite}
+@keyframes micLive{0%,100%{box-shadow:0 0 0 0 rgba(229,57,53,.45)}50%{box-shadow:0 0 0 12px rgba(229,57,53,0)}}
+
+
+.blob{animation:none;margin-bottom:30px}
+.stage.black{background:#101c27}.stage.green{background:#00b140}.stage.transparent{background-color:white;background-image:conic-gradient(#e4e8eb 25%,white 0 50%,#e4e8eb 0 75%,white 0);background-size:24px 24px}
+.stage.black .moodLabel strong,.stage.green .moodLabel strong{color:white}
+.section-heading{font-size:15px;margin:0 0 10px}.connection{font-size:12px;color:#527080}.login{max-width:400px;margin:15vh auto 0;padding:28px;border:1px solid #dbe6eb;border-radius:20px}.login h1{margin:0 0 12px;color:#0e4d64}.login input{width:100%;padding:12px;margin:12px 0;border:1px solid #cbd9de;border-radius:10px;font:inherit}
+button:disabled{opacity:.55;cursor:not-allowed}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #29a7e1;outline-offset:2px}
+.msgBody p,.bubble,.row span{overflow-wrap:anywhere}.bubble{max-height:100px;overflow:hidden}.toast{width:max-content}.drawer h4{font-size:16px}.drawer .muted{color:#516b77}
+@media(min-width:1000px){.app{max-width:1100px}main{display:grid;grid-template-columns:minmax(350px, .95fr) minmax(400px,1.15fr);gap:16px;align-items:start}.stage{grid-row:1 / 4;min-height:525px}.chat{margin:0;max-height:385px;min-height:385px}.chips{margin:0}.composer{position:static}.blob{width:355px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;scroll-behavior:auto!important;transition:none!important}}
+.logo{margin:0;font-size:29px}.connection{display:flex;align-items:center;gap:5px;margin-top:3px}.summaryBar{display:flex;gap:9px;flex-wrap:wrap;margin-top:17px}.summaryBar button{display:flex;align-items:center;gap:7px;background:#f4f8fa;border:1px solid #dce8ed;padding:10px;border-radius:11px;color:#124e63;font-size:13px}.replay{border:none;background:transparent;color:#0e4d64;display:grid;place-items:center}.itemDate{display:block;color:#516b77;font-size:12px}.spaceTop{margin-top:14px!important}.device{border-top:1px solid #dfe9ed;padding:12px 0}.device strong,.device>span{display:block}.device .row{justify-content:flex-start;margin-top:10px}.authShell{display:block;padding:12px}.authShell .dot{color:#e4572e}.stage{min-height:430px}.headRight .iconBtn{flex:none}.bubble{width:max-content}.msgBody small{flex-wrap:wrap}
+@media(max-width:480px){.logo{font-size:21px}.logo .ml{font-size:17px}.status{font-size:11px;padding:5px 8px}.gear{width:38px;height:38px}.app{padding:12px}.stage{min-height:375px}.blob{width:265px;margin-bottom:35px}.power{padding:8px 11px}.connection{font-size:10px}.moodLabel{left:12px}.power{right:12px}.headRight{gap:5px}.bubble{font-size:14px}}

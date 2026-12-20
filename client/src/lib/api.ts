@@ -1,33 +1,38 @@
-const BASE = import.meta.env.VITE_API_URL || "";
-async function req(path: string, opts: RequestInit = {}) {
-  const res = await fetch(BASE + path, { headers: { "Content-Type": "application/json" }, ...opts });
-  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
-  return res.json();
+async function req<T=any>(path:string,opts:RequestInit={}):Promise<T>{
+ const res=await fetch(path,{...opts,credentials:"same-origin",headers:{"Content-Type":"application/json",...opts.headers},signal:opts.signal||AbortSignal.timeout(40000)});
+ if(!res.ok){
+  if(res.status===401&&path!=="/api/login")window.dispatchEvent(new Event("ragavan-auth-required"));
+  throw new Error((await res.json().catch(()=>({}))).error||"HTTP "+res.status);
+ }
+ return res.json();
 }
-export const api = {
-  health: () => req("/api/health"),
-  prefs: () => req("/api/prefs"),
-  savePrefs: (p: any) => req("/api/prefs", { method: "PUT", body: JSON.stringify(p) }),
-  list: (name: string) => req(`/api/${name}`),
-  create: (name: string, body: any) => req(`/api/${name}`, { method: "POST", body: JSON.stringify(body) }),
-  patch: (name: string, id: string, body: any) => req(`/api/${name}/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
-  remove: (name: string, id: string) => req(`/api/${name}/${id}`, { method: "DELETE" }),
-  clear: (name: string) => req(`/api/${name}`, { method: "DELETE" }),
-  command: (text: string, lang: string) => req("/api/command", { method: "POST", body: JSON.stringify({ text, lang }) }),
-  reportNow: () => req("/api/report/now", { method: "POST", body: "{}" }),
-  ha: (domain: string, service: string, data = {}) =>
-    req("/api/ha/call-service", { method: "POST", body: JSON.stringify({ domain, service, data }) }),
-  async sarvamAudio(text: string, speaker: string, mood: string, lang = "ml-IN"): Promise<Blob> {
-    const res = await fetch(BASE + "/api/tts/sarvam", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text, speaker, mood, lang })
-    });
-    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `Sarvam ${res.status}`);
-    return res.blob();
-  },
-  subscribe(onEvent: (event: string, data: any) => void) {
-    const es = new EventSource(BASE + "/api/events/stream");
-    for (const ev of ["report", "reminder"]) es.addEventListener(ev, (e: any) => onEvent(ev, JSON.parse(e.data)));
-    return () => es.close();
-  }
+const json=(method:string,body={})=>({method,body:JSON.stringify(body)});
+export const api={
+ session:()=>req("/api/session"),
+ login:(password:string)=>req("/api/login",json("POST",{password})),
+ logout:()=>req("/api/logout",json("POST")),
+ health:()=>req("/api/capabilities"),
+ prefs:()=>req("/api/prefs"),
+ savePrefs:(p:any)=>req("/api/prefs",json("PUT",p)),
+ list:(name:string)=>req("/api/"+name),
+ create:(name:string,body:any)=>req("/api/"+name,json("POST",body)),
+ patch:(name:string,id:string,body:any)=>req("/api/"+name+"/"+encodeURIComponent(id),json("PATCH",body)),
+ remove:(name:string,id:string)=>req("/api/"+name+"/"+encodeURIComponent(id),json("DELETE")),
+ clear:(name:string)=>req("/api/"+name,json("DELETE")),
+ command:(text:string,lang:string)=>req("/api/command",json("POST",{text,lang})),
+ mood:(patch:any)=>req("/api/mood/apply",json("POST",patch)),
+ reportNow:()=>req("/api/report/now",json("POST")),
+ ha:(domain:string,service:string)=>req("/api/ha/call-service",json("POST",{domain,service})),
+ export:()=>req("/api/export"),
+ async sarvamAudio(text:string,speaker:string,mood:string,lang:string,signal:AbortSignal):Promise<Blob>{
+  const res=await fetch("/api/tts/sarvam",{...json("POST",{text,speaker,mood,lang:lang==="ml"?"ml-IN":"en-IN"}),headers:{"Content-Type":"application/json"},credentials:"same-origin",signal});
+  if(!res.ok)throw new Error((await res.json().catch(()=>({}))).error||"Sarvam "+res.status);
+  return res.blob();
+ },
+ subscribe(onEvent:(event:string,data:any)=>void,onConnection:(online:boolean)=>void){
+  const es=new EventSource("/api/events/stream");
+  es.onopen=()=>onConnection(true);es.onerror=()=>onConnection(false);
+  for(const ev of ["report","reminder","mood"])es.addEventListener(ev,(e:any)=>{try{onEvent(ev,JSON.parse(e.data))}catch{}});
+  return ()=>es.close();
+ }
 };

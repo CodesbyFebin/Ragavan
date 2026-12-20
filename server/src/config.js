@@ -1,0 +1,19 @@
+import dotenv from "dotenv";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+export const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+if(process.env.RAGAVAN_SKIP_DOTENV!=="1")dotenv.config({path:path.join(root,".env")});
+export const config={
+  port:Number(process.env.PORT||8787),
+  host:process.env.HOST||"127.0.0.1",
+  password:process.env.RAGAVAN_PASSWORD||"",
+  origin:process.env.APP_ORIGIN||"",
+  secure:process.env.COOKIE_SECURE==="true",
+  timezone:process.env.TZ||"Asia/Kolkata"
+};
+export function assertConfig(){
+  if(!config.password && (!["127.0.0.1","::1","localhost"].includes(config.host)||process.env.NODE_ENV==="production"))
+    throw new Error("RAGAVAN_PASSWORD is required for production or network access.");
+  if(config.password && config.password.length<16) throw new Error("RAGAVAN_PASSWORD must contain at least 16 characters.");
+  new Intl.DateTimeFormat("en",{timeZone:config.timezone});
+}

@@ -1,30 +1,31 @@
-import { db, save, id } from "./db.js";
-import { buildReport } from "./report.js";
-
-// Server-Sent Events hub: hourly reports + due reminders pushed to every open client.
-const clients = new Set();
-export function sseHandler(req, res) {
-  res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" });
-  res.write(`event: hello\ndata: ${JSON.stringify({ ok: true })}\n\n`);
-  clients.add(res);
-  req.on("close", () => clients.delete(res));
+import {db,transaction,id} from "./db.js";
+import {buildReport} from "./report.js";
+const clients=new Set();
+export function sseHandler(req,res){
+ res.writeHead(200,{"Content-Type":"text/event-stream","Cache-Control":"no-cache, no-transform","Connection":"keep-alive","X-Accel-Buffering":"no"});
+ res.write("event: hello\ndata: {}\n\n");
+ clients.add(res);
+ const heartbeat=setInterval(()=>{if(res.writableEnded)return;if(!req.isAuthorized()){res.end();return}res.write(": heartbeat\n\n")},15000);
+ res.on("close",()=>{clearInterval(heartbeat);clients.delete(res)});
 }
-export function broadcast(event, data) {
-  for (const res of clients) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+export function broadcast(event,data){
+ for(const res of clients) if(!res.writableEnded){if(res.writableLength>65536){res.end();continue}res.write("event: "+event+"\ndata: "+JSON.stringify(data)+"\n\n")}
 }
-let lastHour = new Date().getHours();
-export function startScheduler() {
-  setInterval(() => {
-    const data = db(); const now = new Date();
-    for (const r of data.reminders) {
-      if (!r.done && !r.fired && new Date(r.at) <= now) {
-        r.fired = true; save();
-        broadcast("reminder", { id: id(), title: r.title, at: r.at });
-      }
-    }
-    if (data.prefs.hourly && now.getMinutes() === 0 && now.getHours() !== lastHour) {
-      lastHour = now.getHours();
-      broadcast("report", { id: id(), text: buildReport(data, data.prefs.lang), at: now.toISOString() });
-    }
-  }, 20000);
+export function recordReport(){
+ const msg=transaction(d=>{const m={id:id(),role:"ragavan",text:buildReport(d,d.prefs.lang),intent:"REPORT",at:new Date().toISOString()};d.messages.push(m);return m});
+ broadcast("report",msg);return msg;
 }
+const hourKey=d=>new Intl.DateTimeFormat("en-CA",{timeZone:process.env.TZ||"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",hourCycle:"h23"}).format(d);
+let lastHour=hourKey(new Date());
+export function tick(now=new Date()){
+ const due=db().reminders.filter(r=>!r.done&&!r.fired&&Date.parse(r.at)<=now.getTime()).map(r=>r.id);
+ if(due.length){
+  const msgs=transaction(d=>due.map(rid=>{const r=d.reminders.find(x=>x.id===rid);r.fired=true;
+   const label={ml:"ഓർമ്മിപ്പിക്കൽ: ",manglish:"Ormippikkal: ",en:"Reminder: "}[d.prefs.lang];
+   const m={id:id(),role:"ragavan",text:label+r.title,intent:"REMINDER",at:now.toISOString()};d.messages.push(m);return m}));
+  for(const m of msgs)broadcast("reminder",m);
+ }
+ const hour=hourKey(now);
+ if(hour!==lastHour){lastHour=hour;if(db().prefs.hourly)recordReport()}
+}
+export function startScheduler(){tick();const timer=setInterval(()=>{try{tick()}catch(e){console.error("Scheduler error:",e.message)}},15000);return ()=>clearInterval(timer)}

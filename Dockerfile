@@ -1,20 +1,21 @@
-FROM node:20-alpine AS build
+FROM node:22-alpine AS build
 WORKDIR /app
-COPY package.json ./
+COPY package.json package-lock.json ./
 COPY client/package.json client/
 COPY server/package.json server/
-RUN npm install --workspaces --include-workspace-root
+RUN npm ci
 COPY client client
-RUN npm run build -w client
-
-FROM node:20-alpine
+RUN npm run build
+FROM node:22-alpine
 WORKDIR /app
-ENV NODE_ENV=production PORT=8787
-COPY package.json ./
+ENV NODE_ENV=production PORT=8787 HOST=0.0.0.0 DATA_DIR=/app/server/data
+COPY package.json package-lock.json ./
+COPY client/package.json client/
 COPY server/package.json server/
-RUN npm install -w server --omit=dev
-COPY server server
-COPY --from=build /app/client/dist client/dist
-VOLUME ["/app/server/data"]
+RUN npm ci --workspace server --omit=dev --include-workspace-root=false && mkdir -p /app/server/data && chown -R node:node /app
+COPY --chown=node:node server/src server/src
+COPY --from=build --chown=node:node /app/client/dist client/dist
+USER node
 EXPOSE 8787
-CMD ["node", "server/src/index.js"]
+HEALTHCHECK --interval=30s --timeout=5s CMD node -e 'fetch("http://127.0.0.1:8787/api/health").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))'
+CMD ["node","server/src/index.js"]

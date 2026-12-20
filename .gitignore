@@ -4,4 +4,10 @@ dist
 server/data/db.json
 *.log
 .DS_Store
+.env.*
+!.env.example
+server/data/*
+!server/data/.gitkeep
 *.tsbuildinfo
+playwright-report
+test-results

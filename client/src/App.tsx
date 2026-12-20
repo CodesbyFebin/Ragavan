@@ -1,368 +1,97 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Settings, Mic, Send, Zap, X, Clock, Newspaper, CheckSquare, Laugh, Lightbulb, Music, HelpCircle, Trash2, Plus, Volume2, Download, Copy } from "lucide-react";
+import {useEffect,useRef,useState} from "react";
+import {Settings,Mic,MicOff,Send,Zap,X,Clock,Newspaper,CheckSquare,Laugh,HelpCircle,Trash2,Plus,Volume2,Download,LogOut,RefreshCw,NotebookPen,Wifi,WifiOff} from "lucide-react";
 import RagavanBlob from "./components/RagavanBlob";
-import { api } from "./lib/api";
-import { speak, stopSpeaking, getRecognition, hasMalayalamVoice, onVoicesChanged } from "./lib/voice";
-import { Prefs, Msg, Item, EXPRESSIONS, ACCESSORIES, SPEAKERS, SPEAKER_LABELS, WAKE_VARIANTS } from "./types";
-
-const DEFAULT_PREFS: Prefs = {
-  lang: "ml", expression: "happy", accessory: "none", background: "white", bubble: true,
-  engine: "auto", speaker: "shubh", hourly: true, mood: "happy",
-  energy: 70, joy: 80, calm: 60, focus: 55, wakePhrase: "rakavooo",
-  haLights: false, haFan: false, haMusic: false
-};
-const WELCOME = { ml: "ഹായ്! ഞാൻ രാഘവൻ. എന്താ വേണ്ടത്?", manglish: "Hai! Njaan Ragavan. Entha vendathu?", en: "Hi! I am Ragavan. What do you need?" };
-const MOOD_ML: Record<string, string> = { happy: "സന്തോഷം", excited: "ഉത്സാഹം", calm: "ശാന്തം", sleepy: "ഉറക്കം", thinking: "ചിന്ത", sad: "സങ്കടം", angry: "ദേഷ്യം" };
-const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-
-export default function App() {
-  const [prefs, setPrefs] = useState<Prefs>(DEFAULT_PREFS);
-  const [messages, setMessages] = useState<Msg[]>([]);
-  const [tasks, setTasks] = useState<Item[]>([]);
-  const [reminders, setReminders] = useState<Item[]>([]);
-  const [events, setEvents] = useState<Item[]>([]);
-  const [notes, setNotes] = useState<Item[]>([]);
-  const [voiceLog, setVoiceLog] = useState<any[]>([]);
-  const [input, setInput] = useState("");
-  const [status, setStatus] = useState<"Idle" | "Listening" | "Thinking" | "Speaking">("Idle");
-  const [drawer, setDrawer] = useState(false);
-  const [tab, setTab] = useState("voice");
-  const [bubbleText, setBubbleText] = useState(WELCOME.ml);
-  const [health, setHealth] = useState<any>(null);
-  const [mlVoice, setMlVoice] = useState(() => hasMalayalamVoice());
-  const [wakeOn, setWakeOn] = useState(false);
-  const [toast, setToast] = useState("");
-  const [newTitle, setNewTitle] = useState("");
-  const chatRef = useRef<HTMLDivElement>(null);
-  const wakeRef = useRef<any>(null);
-  const prefsRef = useRef(prefs); prefsRef.current = prefs;
-  const healthRef = useRef(health); healthRef.current = health;
-
-  const showToast = (m: string) => { setToast(m); setTimeout(() => setToast(""), 4500); };
-  const updatePrefs = (patch: Partial<Prefs>) => {
-    setPrefs(p => ({ ...p, ...patch }));
-    api.savePrefs(patch).catch(() => {});
-  };
-
-  useEffect(() => {
-    (async () => {
-      try {
-        const [h, p, msgs, t, r, e, n, log] = await Promise.all([
-          api.health(), api.prefs(), api.list("messages"), api.list("tasks"),
-          api.list("reminders"), api.list("events"), api.list("notes"), api.list("voiceLog")
-        ]);
-        setHealth(h); setPrefs({ ...DEFAULT_PREFS, ...p, background: "white" });
-        setMessages(msgs.length ? msgs : [{ id: uid(), role: "ragavan", text: WELCOME[p.lang || "ml"], intent: "HELLO", at: new Date().toISOString() }]);
-        setBubbleText(WELCOME[p.lang || "ml"]);
-        setTasks(t); setReminders(r); setEvents(e); setNotes(n); setVoiceLog(log.slice(-30).reverse());
-      } catch {
-        setMessages([{ id: uid(), role: "ragavan", text: WELCOME.ml, intent: "HELLO", at: new Date().toISOString() }]);
-        showToast("Server offline — start with npm run dev. Chat UI still works locally.");
-      }
-    })();
-    const off = api.subscribe((event, data) => {
-      const text = event === "reminder" ? `ഓർമ്മിപ്പിക്കൽ: ${data.title}` : data.text;
-      pushRagavan(text, event.toUpperCase(), event === "reminder" ? "shock" : "happy");
-      say(text);
-    });
-    return off;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  useEffect(() => { chatRef.current?.scrollTo({ top: chatRef.current.scrollHeight, behavior: "smooth" }); }, [messages]);
-  useEffect(() => onVoicesChanged(() => setMlVoice(hasMalayalamVoice())), []);
-
-  const pushRagavan = (text: string, intent = "CHAT", expression?: string) => {
-    setMessages(m => [...m, { id: uid(), role: "ragavan", text, intent, at: new Date().toISOString() }]);
-    setBubbleText(text.length > 90 ? text.slice(0, 90).trim() + "…" : text);
-    if (expression) setPrefs(p => ({ ...p, expression }));
-  };
-
-  const say = (text: string, mood = prefsRef.current.mood) => {
-    const p = prefsRef.current;
-    speak(text, {
-      engine: p.engine, speaker: p.speaker, mood, lang: p.lang,
-      sarvamConfigured: Boolean(healthRef.current?.sarvamConfigured),
-      onStart: () => setStatus("Speaking"), onEnd: () => setStatus("Idle"),
-      onError: (m) => showToast(m + " — browser voice fallback")
-    });
-  };
-
-  const send = async (raw?: string) => {
-    const text = (raw ?? input).trim();
-    if (!text) return;
-    setInput("");
-    setMessages(m => [...m, { id: uid(), role: "user", text, at: new Date().toISOString() }]);
-    setStatus("Thinking"); setBubbleText("…");
-    try {
-      const out = await api.command(text, prefs.lang);
-      updatePrefs({ expression: out.expression, mood: out.mood });
-      pushRagavan(out.reply, out.intent, out.expression);
-      if (out.task) setTasks(t => [...t, out.task]);
-      if (out.reminder) setReminders(r => [...r, out.reminder]);
-      say(out.reply, out.mood);
-    } catch {
-      const reply = prefs.lang === "en" ? "Server is offline. Run npm run dev." : "സെർവർ ഓഫ്‌ലൈൻ ആണ്. npm run dev ഓടിക്കൂ.";
-      pushRagavan(reply, "ERROR", "q"); say(reply);
-    } finally { setStatus(s => (s === "Thinking" ? "Idle" : s)); }
-  };
-
-  const powerUp = () => { updatePrefs({ expression: "monster", mood: "excited" }); send("power up"); };
-
-  const listenOnce = () => {
-    const r = getRecognition(prefs.lang);
-    if (!r) return showToast("Speech recognition needs Chrome/Edge.");
-    setStatus("Listening"); setBubbleText(prefs.lang === "ml" ? "കേൾക്കുന്നു…" : "Listening…");
-    r.onresult = (e: any) => send(e.results[0][0].transcript);
-    r.onend = () => setStatus("Idle");
-    r.onerror = () => setStatus("Idle");
-    r.start();
-  };
-
-  const toggleWake = () => {
-    if (wakeOn) { wakeRef.current?.stop(); setWakeOn(false); setStatus("Idle"); return; }
-    const r = getRecognition(prefs.lang);
-    if (!r) return showToast("Wake word needs Chrome/Edge speech recognition.");
-    r.continuous = true;
-    r.onresult = (e: any) => {
-      const heard = e.results[e.results.length - 1][0].transcript.trim();
-      const low = heard.toLowerCase();
-      const wake = [prefsRef.current.wakePhrase.toLowerCase(), ...WAKE_VARIANTS].find(w => low.includes(w));
-      if (wake) {
-        const rest = heard.slice(low.indexOf(wake) + wake.length).trim();
-        if (rest.length > 2) send(rest);
-        else { pushRagavan("എന്താ? പറയൂ!", "WAKE", "happy"); say("എന്താ? പറയൂ!"); }
-      }
-    };
-    r.onend = () => { if (wakeRef.current === r) { try { r.start(); } catch { /* restart guard */ } } };
-    wakeRef.current = r; r.start(); setWakeOn(true); setStatus("Listening");
-    showToast(`Wake listening ON — say “${prefs.wakePhrase}”`);
-  };
-
-  const addItem = async (name: string, setter: any, extra: any = {}) => {
-    if (!newTitle.trim()) return;
-    const item = await api.create(name, { title: newTitle.trim(), done: false, ...extra }).catch(() => ({ id: uid(), title: newTitle.trim(), done: false, ...extra }));
-    setter((x: Item[]) => [...x, item]); setNewTitle("");
-  };
-  const toggleItem = async (name: string, item: Item, setter: any) => {
-    setter((x: Item[]) => x.map(i => i.id === item.id ? { ...i, done: !i.done } : i));
-    api.patch(name, item.id, { done: !item.done }).catch(() => {});
-  };
-  const deleteItem = async (name: string, item: Item, setter: any) => {
-    setter((x: Item[]) => x.filter(i => i.id !== item.id));
-    api.remove(name, item.id).catch(() => {});
-  };
-
-  const exportSVG = () => {
-    const svg = document.getElementById("ragavan-svg")?.cloneNode(true) as SVGSVGElement;
-    if (!svg) return;
-    svg.setAttribute("xmlns", "http://www.w3.org/2000/svg");
-    if (prefs.background === "white") {
-      const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
-      rect.setAttribute("width", "400"); rect.setAttribute("height", "400"); rect.setAttribute("fill", "#FFFFFF");
-      svg.insertBefore(rect, svg.firstChild);
-    }
-    const blob = new Blob([new XMLSerializer().serializeToString(svg)], { type: "image/svg+xml" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob); a.download = `ragavan-${prefs.expression}.svg`; a.click();
-  };
-
-  const haYAML = useMemo(() => `automation:
-  - alias: "Ragavan hourly report"
-    trigger: { platform: time_pattern, minutes: "0" }
-    action:
-      - service: rest_command.ragavan_report
-rest_command:
-  ragavan_report:
-    url: "http://YOUR-PC-IP:8787/api/report/now"
-    method: POST`, []);
-
-  const chips = [
-    { label: "Time", icon: <Clock size={15} />, cmd: "time" },
-    { label: "Report", icon: <Newspaper size={15} />, cmd: "report" },
-    { label: "Tasks", icon: <CheckSquare size={15} />, cmd: "tasks" },
-    { label: "Joke", icon: <Laugh size={15} />, cmd: "joke" },
-    { label: "Lights", icon: <Lightbulb size={15} />, cmd: "lights" },
-    { label: "Music", icon: <Music size={15} />, cmd: "music" },
-    { label: "Power Up", icon: <Zap size={15} />, cmd: "power up" },
-    { label: "Who?", icon: <HelpCircle size={15} />, cmd: "who are you" }
-  ];
-
-  const listBlock = (title: string, name: string, items: Item[], setter: any, extra: any = {}) => (
-    <section className="block">
-      <h4>{title}</h4>
-      {items.map(i => (
-        <div key={i.id} className="row">
-          <label><input type="checkbox" checked={Boolean(i.done)} onChange={() => toggleItem(name, i, setter)} />
-            <span className={i.done ? "done" : ""}>{i.title}{i.at ? ` · ${new Date(i.at).toLocaleString()}` : ""}</span></label>
-          <button className="iconBtn" onClick={() => deleteItem(name, i, setter)}><Trash2 size={15} /></button>
-        </div>
-      ))}
-      {!items.length && <p className="muted">Empty</p>}
-      <div className="row">
-        <input value={newTitle} onChange={e => setNewTitle(e.target.value)} placeholder={`Add ${title.toLowerCase()}…`}
-          onKeyDown={e => e.key === "Enter" && addItem(name, setter, extra)} />
-        <button className="btn" onClick={() => addItem(name, setter, extra)}><Plus size={15} /> Add</button>
-      </div>
-    </section>
-  );
-
-  return (
-    <div className="app">
-      <header>
-        <div className="logo">Ragavan<span className="dot">.</span> <span className="ml">രാഘവൻ</span></div>
-        <div className="headRight">
-          <span className={`status ${status.toLowerCase()}`}>✦ {status}</span>
-          <button className="gear" onClick={() => setDrawer(true)} aria-label="Settings"><Settings size={20} /></button>
-        </div>
-      </header>
-
-      <main>
-        <section className="stage" onClick={() => { setPrefs(p => ({ ...p, expression: "happy" })); }}>
-          {prefs.bubble && <div className="bubble" key={bubbleText}>{bubbleText}</div>}
-          <RagavanBlob expression={prefs.expression} accessory={prefs.accessory} speaking={status === "Speaking"} />
-          <div className="moodLabel"><strong>{prefs.mood[0].toUpperCase() + prefs.mood.slice(1)}</strong>
-            <span>{MOOD_ML[prefs.mood] || ""} · {prefs.mood}</span></div>
-          <button className="power" onClick={e => { e.stopPropagation(); powerUp(); }}><Zap size={16} /> Power Up</button>
-        </section>
-
-        <section className="chat" ref={chatRef}>
-          {messages.map(m => (
-            <div key={m.id} className={`msg ${m.role}`}>
-              {m.role === "ragavan" && <div className="avatar">രാ</div>}
-              <div className="msgBody">
-                <p>{m.text}</p>
-                <small>{new Date(m.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
-                  {m.intent && <span className="intent">{m.intent}</span>}</small>
-              </div>
-            </div>
-          ))}
-        </section>
-
-        <div className="chips">
-          {chips.map(c => <button key={c.label} className="chip" onClick={() => send(c.cmd)}>{c.icon} {c.label}</button>)}
-        </div>
-
-        <form className="composer" onSubmit={e => { e.preventDefault(); send(); }}>
-          <button type="button" className={`mic ${status === "Listening" ? "live" : ""}`} onClick={listenOnce} aria-label="Speak"><Mic size={20} /></button>
-          <input value={input} onChange={e => setInput(e.target.value)} placeholder="Type a message… / സമയം എത്രയാ" />
-          <button className="send" aria-label="Send"><Send size={19} /></button>
-        </form>
-      </main>
-
-      {toast && <div className="toast">{toast}</div>}
-
-      {drawer && (
-        <div className="overlay" onClick={() => setDrawer(false)}>
-          <aside className="drawer" onClick={e => e.stopPropagation()}>
-            <div className="drawerHead"><strong>Settings</strong>
-              <button className="iconBtn" onClick={() => setDrawer(false)}><X size={20} /></button></div>
-            <nav className="tabs">
-              {["voice", "look", "manager", "engine", "home", "export"].map(t =>
-                <button key={t} className={tab === t ? "active" : ""} onClick={() => setTab(t)}>{t}</button>)}
-            </nav>
-
-            {tab === "voice" && <>
-              <section className="block">
-                <h4>മലയാളം ശബ്ദം · Malayalam voice</h4>
-                <label>Engine
-                  <select value={prefs.engine} onChange={e => updatePrefs({ engine: e.target.value as Prefs["engine"] })}>
-                    <option value="auto">Auto (Sarvam if key on server)</option>
-                    <option value="sarvam">Sarvam Bulbul</option>
-                    <option value="browser">Browser voice</option>
-                  </select></label>
-                <label>Speaker
-                  <select value={prefs.speaker} onChange={e => updatePrefs({ speaker: e.target.value })}>
-                    {SPEAKERS.map(s => <option key={s} value={s}>{SPEAKER_LABELS[s] || s}</option>)}
-                  </select></label>
-                <p className="muted">{health?.sarvamConfigured
-                  ? "Sarvam key found on server ✓ (SARVAM_API_KEY in .env)"
-                  : "No Sarvam key on server. Add SARVAM_API_KEY to .env (dashboard.sarvam.ai), restart server."}</p>
-                {!mlVoice && <p className="warn">No Malayalam browser voice on this device. Use Sarvam, or open in Edge (Swara voice).</p>}
-                <div className="row">
-                  <button className="btn" onClick={() => { updatePrefs({ lang: "ml" }); say("ഹായ്, ഞാൻ രാഘവൻ. മലയാളം ശബ്ദം ടെസ്റ്റ് ചെയ്യുന്നു."); }}>
-                    <Volume2 size={15} /> Test Malayalam voice</button>
-                  <button className="btn ghost" onClick={() => { stopSpeaking(); setStatus("Idle"); }}>Stop</button>
-                </div>
-              </section>
-              <section className="block">
-                <h4>Wake word · Rakavooo</h4>
-                <label>Wake phrase<input value={prefs.wakePhrase} onChange={e => updatePrefs({ wakePhrase: e.target.value })} /></label>
-                <button className="btn" onClick={toggleWake}>{wakeOn ? "Stop listening" : "Start Rakavooo listening"}</button>
-                <label className="check"><input type="checkbox" checked={prefs.hourly}
-                  onChange={e => updatePrefs({ hourly: e.target.checked })} /> Hourly spoken report (server scheduler)</label>
-                <button className="btn ghost" onClick={() => api.reportNow().catch(() => send("report"))}>Report now</button>
-              </section>
-              <section className="block">
-                <h4>Voice log</h4>
-                {voiceLog.map((v: any) => <p key={v.id} className="muted">{v.heard} → {v.intent}</p>)}
-                <button className="btn ghost" onClick={() => { api.clear("voiceLog"); setVoiceLog([]); }}>Clear log</button>
-              </section>
-            </>}
-
-            {tab === "look" && <>
-              <section className="block"><h4>Expressions</h4>
-                <div className="grid">{EXPRESSIONS.map(x =>
-                  <button key={x} className={prefs.expression === x ? "sel" : ""} onClick={() => updatePrefs({ expression: x })}>{x}</button>)}</div>
-              </section>
-              <section className="block"><h4>Accessories</h4>
-                <div className="grid">{ACCESSORIES.map(x =>
-                  <button key={x} className={prefs.accessory === x ? "sel" : ""} onClick={() => updatePrefs({ accessory: x })}>{x}</button>)}</div>
-              </section>
-              <section className="block"><h4>Language · Background</h4>
-                <div className="grid">{(["ml", "manglish", "en"] as const).map(l =>
-                  <button key={l} className={prefs.lang === l ? "sel" : ""} onClick={() => { updatePrefs({ lang: l }); setBubbleText(WELCOME[l]); }}>
-                    {l === "ml" ? "മലയാളം" : l}</button>)}</div>
-                <div className="grid">{["white", "transparent", "black", "green"].map(b =>
-                  <button key={b} className={prefs.background === b ? "sel" : ""} onClick={() => updatePrefs({ background: b })}>{b}</button>)}</div>
-                <label className="check"><input type="checkbox" checked={prefs.bubble}
-                  onChange={e => updatePrefs({ bubble: e.target.checked })} /> Speech bubble on top of head</label>
-              </section>
-            </>}
-
-            {tab === "manager" && <>
-              {listBlock("Tasks", "tasks", tasks, setTasks)}
-              {listBlock("Reminders", "reminders", reminders, setReminders, { at: new Date(Date.now() + 3600e3).toISOString() })}
-              {listBlock("Events", "events", events, setEvents, { at: new Date().toISOString() })}
-              {listBlock("Notes", "notes", notes, setNotes)}
-            </>}
-
-            {tab === "engine" && <section className="block"><h4>Mood engine</h4>
-              {(["energy", "joy", "calm", "focus"] as const).map(k => (
-                <label key={k}>{k}: {prefs[k]}
-                  <input type="range" min={0} max={100} value={prefs[k]}
-                    onChange={e => updatePrefs({ [k]: Number(e.target.value) } as Partial<Prefs>)} /></label>
-              ))}
-              <button className="btn" onClick={() => {
-                const mood = prefs.energy > 75 && prefs.joy > 70 ? "excited" : prefs.energy < 35 ? "sleepy" : prefs.calm > 75 ? "calm" : prefs.joy < 35 ? "sad" : "happy";
-                const expr = mood === "excited" ? "star" : mood === "sleepy" ? "sleep" : mood === "sad" ? "sad" : "happy";
-                updatePrefs({ mood, expression: expr });
-                api.create("moodHistory", { mood, at: new Date().toISOString() }).catch(() => {});
-                pushRagavan(WELCOME[prefs.lang], "MOOD", expr);
-              }}>Apply mood</button>
-            </section>}
-
-            {tab === "home" && <section className="block"><h4>Home Assistant</h4>
-              <p className="muted">{health?.haConfigured ? "HA configured on server ✓" : "Set HA_URL + HA_TOKEN in .env to control real devices. Simulator below still works."}</p>
-              {(["haLights", "haFan", "haMusic"] as const).map(k => (
-                <label key={k} className="check"><input type="checkbox" checked={prefs[k]}
-                  onChange={e => {
-                    updatePrefs({ [k]: e.target.checked } as Partial<Prefs>);
-                    const domain = k === "haLights" ? "light" : k === "haFan" ? "fan" : "media_player";
-                    api.ha(domain, e.target.checked ? "turn_on" : "turn_off").catch(() => {});
-                  }} /> {k.replace("ha", "")}</label>
-              ))}
-              <pre>{haYAML}</pre>
-              <button className="btn ghost" onClick={() => navigator.clipboard.writeText(haYAML)}><Copy size={15} /> Copy YAML</button>
-            </section>}
-
-            {tab === "export" && <section className="block"><h4>Export character</h4>
-              <p className="muted">Character-only SVG. White background by default; choose Transparent in Look tab for alpha.</p>
-              <button className="btn" onClick={exportSVG}><Download size={15} /> Download SVG ({prefs.expression})</button>
-            </section>}
-          </aside>
-        </div>
-      )}
-    </div>
-  );
+import {api} from "./lib/api";
+import {speak,stopSpeaking,getRecognition,hasMalayalamVoice} from "./lib/voice";
+import {Prefs,Msg,Item,MoodEntry,Log,Capabilities,EXPRESSIONS,ACCESSORIES,SPEAKERS,SPEAKER_LABELS,WAKE_VARIANTS} from "./types";
+const DEFAULT:Prefs={lang:"ml",expression:"happy",accessory:"none",background:"white",bubble:true,engine:"auto",speaker:"shubh",hourly:true,autoVoice:false,llmEnabled:false,voiceLogEnabled:false,mood:"happy",energy:70,joy:80,calm:60,focus:55,comfort:70,social:55,light:65,temp:26,wakePhrase:"rakavooo",haLights:false,haFan:false,haMusic:false};
+const WELCOME={ml:"ഹായ്! ഞാൻ രാഘവൻ. എന്താ വേണ്ടത്?",manglish:"Hai! Njaan Ragavan. Entha vendathu?",en:"Hi! I am Ragavan. What do you need?"};
+const MOOD_ML:Record<string,string>={happy:"സന്തോഷം",excited:"ഉത്സാഹം",love:"സ്നേഹം",calm:"ശാന്തം",sleepy:"ഉറക്കം",thinking:"ചിന്ത",sad:"സങ്കടം",angry:"ദേഷ്യം",surprised:"അത്ഭുതം",listening:"കേൾക്കുന്നു",speaking:"സംസാരിക്കുന്നു"};
+const MOOD_EXPR:Record<string,string>={happy:"happy",excited:"star",love:"heart",sleepy:"sleep",sad:"sad",angry:"angry",surprised:"shock",thinking:"q",listening:"side",speaking:"front",calm:"front"};
+const groups=["tasks","reminders","events","notes"] as const;
+type Group=typeof groups[number];
+const sliders=["energy","joy","calm","focus","comfort","social","light","temp"] as const;
+const initialSliders=()=>Object.fromEntries(sliders.map(k=>[k,DEFAULT[k]]));
+const msgTime=(s:string)=>new Date(s).toLocaleString([],{hour:"numeric",minute:"2-digit"});
+function download(name:string,data:Blob){const url=URL.createObjectURL(data),a=document.createElement("a");a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),3000)}
+function ManagerList({name,items,change,error}:{name:Group;items:Item[];change:()=>Promise<void>;error:(s:string)=>void}){
+ const [title,setTitle]=useState(""),[at,setAt]=useState(""),[busy,setBusy]=useState(false);
+ const dated=name==="reminders"||name==="events";
+ const run=async(fn:()=>Promise<any>)=>{setBusy(true);try{await fn();await change()}catch(e:any){error(e.message)}finally{setBusy(false)}};
+ return <section className="block"><h4>{name[0].toUpperCase()+name.slice(1)}</h4>
+ {items.length===0&&<p className="muted">No {name} yet.</p>}
+ {items.map(item=><div className="row" key={item.id}><label><input type="checkbox" checked={!!item.done} disabled={busy} onChange={()=>run(()=>api.patch(name,item.id,{done:!item.done}))}/><span className={item.done?"done":""}>{item.title}{item.at&&<small className="itemDate">{new Date(item.at).toLocaleString()}{item.fired?" · notified":""}</small>}</span></label>
+ <button className="iconBtn" aria-label={"Delete "+item.title} disabled={busy} onClick={()=>run(()=>api.remove(name,item.id))}><Trash2 size={15}/></button></div>)}
+ <form onSubmit={e=>{e.preventDefault();if(title.trim())run(async()=>{await api.create(name,{title:title.trim(),...(dated?{at:new Date(at).toISOString()}:{}),done:false});setTitle("");setAt("")})}}>
+ <label>Title<input value={title} required maxLength={500} placeholder={"Add "+name.slice(0,-1)} onChange={e=>setTitle(e.target.value)}/></label>
+ {dated&&<label>Local date and time<input type="datetime-local" required value={at} onChange={e=>setAt(e.target.value)}/></label>}
+ <button className="btn" disabled={busy||!title.trim()||(dated&&!at)}><Plus size={15}/> Add</button></form></section>
+}
+export default function App(){
+ const [auth,setAuth]=useState<"checking"|"login"|"ready"|"offline">("checking"),[password,setPassword]=useState(""),[required,setRequired]=useState(false),[prefs,setPrefs]=useState(DEFAULT),[caps,setCaps]=useState<Capabilities|null>(null);
+ const [messages,setMessages]=useState<Msg[]>([]),[items,setItems]=useState<Record<Group,Item[]>>({tasks:[],reminders:[],events:[],notes:[]}),[log,setLog]=useState<Log[]>([]),[history,setHistory]=useState<MoodEntry[]>([]);
+ const [input,setInput]=useState(""),[status,setStatus]=useState("Idle"),[online,setOnline]=useState(false),[drawer,setDrawer]=useState(false),[tab,setTab]=useState("voice"),[toast,setToast]=useState(""),[wakeOn,setWakeOn]=useState(false),[bubble,setBubble]=useState(WELCOME.ml),[draft,setDraft]=useState(initialSliders),[wakeDraft,setWakeDraft]=useState(DEFAULT.wakePhrase);
+ const pRef=useRef(prefs);pRef.current=prefs;const cRef=useRef(caps);cRef.current=caps;const busy=useRef(false),recognition=useRef<any>(null),statusRef=useRef(status);statusRef.current=status;const timer=useRef<ReturnType<typeof setTimeout>>();const chatRef=useRef<HTMLDivElement>(null);
+ const notice=(m:string)=>{setToast(m);clearTimeout(timer.current);timer.current=setTimeout(()=>setToast(""),6500)};
+ const stopMic=()=>{const r=recognition.current;recognition.current=null;setWakeOn(false);try{r?.abort()}catch{};setStatus("Idle")};
+ const stopVoice=()=>{stopSpeaking();setStatus("Idle")};
+ const session=async()=>{try{const s=await api.session();setRequired(s.required);setAuth(s.authenticated?"ready":"login")}catch(e:any){setAuth("offline");notice(e.message)}};
+ useEffect(()=>{session();const expire=()=>{stopMic();stopVoice();setAuth("login");setMessages([]);setItems({tasks:[],reminders:[],events:[],notes:[]})};window.addEventListener("ragavan-auth-required",expire);return()=>{window.removeEventListener("ragavan-auth-required",expire);clearTimeout(timer.current);stopSpeaking();recognition.current?.abort()}},[]);
+ const refreshItems=async()=>{const result=await Promise.all(groups.map(n=>api.list(n)));setItems(Object.fromEntries(groups.map((n,i)=>[n,result[i]])) as Record<Group,Item[]>)};
+ const refresh=async()=>{const [c,p,m,h,l]=await Promise.all([api.health(),api.prefs(),api.list("messages"),api.list("moodHistory"),api.list("voiceLog")]);setCaps(c);setPrefs({...DEFAULT,...p});setDraft(Object.fromEntries(sliders.map(k=>[k,p[k]??DEFAULT[k]])));setWakeDraft(p.wakePhrase);setMessages(m);setBubble(m[m.length-1]?.text||WELCOME[p.lang as keyof typeof WELCOME]);setHistory(h);setLog(l);await refreshItems()};
+ const addMessage=(m:Msg)=>{setMessages(prev=>prev.some(x=>x.id===m.id)?prev:[...prev,m]);if(m.role==="ragavan")setBubble(m.text)};
+ const say=(text:string,p=pRef.current,force=false)=>{if(!force&&!p.autoVoice)return;speak(text,{engine:p.engine,speaker:p.speaker,mood:p.mood,lang:p.lang,sarvamConfigured:!!cRef.current?.sarvamConfigured,onStart:()=>{statusRef.current="Speaking";setStatus("Speaking")},onEnd:()=>setStatus("Idle"),onError:notice})};
+ useEffect(()=>{
+  if(auth!=="ready")return;
+  refresh().catch(e=>notice(e.message));
+  return api.subscribe((event,data)=>{
+   if(event==="mood"){setHistory(h=>[...h.filter(x=>x.id!==data.id),data]);return}
+   addMessage(data);say(data.text);if(event==="reminder")refreshItems().catch(e=>notice(e.message))
+  },connected=>{setOnline(connected);if(connected)refresh().catch(e=>notice(e.message))})
+ },[auth]);
+ useEffect(()=>{document.documentElement.lang=prefs.lang==="ml"?"ml":"en"},[prefs.lang]);
+ useEffect(()=>{chatRef.current?.scrollTo({top:chatRef.current.scrollHeight,behavior:"auto"})},[messages]);
+ useEffect(()=>{if(!drawer)return;const key=(e:KeyboardEvent)=>{if(e.key==="Escape")setDrawer(false)};window.addEventListener("keydown",key);return()=>window.removeEventListener("keydown",key)},[drawer]);
+ const update=async(patch:Partial<Prefs>)=>{try{const p=await api.savePrefs(patch);setPrefs(p);return p}catch(e:any){notice("Not saved: "+e.message);return null}};
+ const send=async(raw?:string)=>{
+  const text=(raw??input).trim();if(!text||busy.current)return;busy.current=true;setInput("");stopSpeaking();setStatus("Thinking");statusRef.current="Thinking";setBubble("…");
+  try{const p=pRef.current,out=await api.command(text,p.lang);for(const m of out.messages)addMessage(m);const saved={...p,mood:out.mood,expression:out.expression,...(out.ha?.accepted?{[out.ha.pref]:out.ha.value}:{})};setPrefs(saved);await Promise.all([refreshItems(),api.list("moodHistory").then(setHistory),api.list("voiceLog").then(setLog)]).catch(e=>notice(e.message));say(out.reply,saved);if(!saved.autoVoice)setStatus("Idle")}
+  catch(e:any){setInput(text);setBubble("Request failed");notice(e.message);setStatus("Idle")}finally{busy.current=false}
+ };
+ const startMic=(continuous:boolean)=>{
+  if(recognition.current){stopMic();return}
+  const r=getRecognition(pRef.current.lang);if(!r)return notice("Speech recognition is not available in this browser.");
+  r.continuous=continuous;recognition.current=r;setWakeOn(continuous);setStatus("Listening");
+  r.onresult=(e:any)=>{if(statusRef.current==="Speaking"||busy.current)return;const heard=e.results[e.results.length-1][0].transcript.trim();if(!continuous){send(heard);return}
+   const low=heard.toLowerCase();const wake=[pRef.current.wakePhrase.toLowerCase(),...WAKE_VARIANTS].find(w=>low.includes(w));if(wake){const rest=heard.slice(low.indexOf(wake)+wake.length).trim();send(rest||"hello")}};
+  r.onerror=(e:any)=>{notice("Microphone: "+e.error);if(["not-allowed","service-not-allowed","audio-capture"].includes(e.error)||!continuous)stopMic()};
+  r.onend=()=>{if(recognition.current!==r)return;if(continuous){setTimeout(()=>{if(recognition.current===r)try{r.start()}catch{stopMic()}},350)}else{recognition.current=null;if(!busy.current&&statusRef.current==="Listening")setStatus("Idle")}};
+  try{r.start()}catch(e:any){stopMic();notice(e.message)}
+ };
+ const applyMood=async()=>{try{const out=await api.mood(draft);setPrefs(out.prefs);setHistory(h=>[...h.filter(x=>x.id!==out.entry.id),out.entry]);setBubble(out.entry.reason);notice("Mood saved")}catch(e:any){notice(e.message)}};
+ const haAction=async(domain:string,service:string)=>{try{const out=await api.ha(domain,service);setPrefs(p=>({...p,[out.pref]:out.value}));notice("Home Assistant accepted the service request (physical state not verified)")}catch(e:any){notice(e.message)}};
+ const exportSVG=()=>{const svg=document.getElementById("ragavan-svg")?.cloneNode(true) as SVGSVGElement;if(!svg)return;svg.setAttribute("xmlns","http://www.w3.org/2000/svg");svg.setAttribute("width","400");svg.setAttribute("height","360");svg.querySelectorAll("[class]").forEach(e=>e.removeAttribute("class"));if(prefs.background!=="transparent"){const r=document.createElementNS("http://www.w3.org/2000/svg","rect");r.setAttribute("width","400");r.setAttribute("height","360");r.setAttribute("fill",prefs.background==="green"?"#00b140":prefs.background==="black"?"#101c27":"white");svg.prepend(r)}download("ragavan-"+prefs.expression+".svg",new Blob([new XMLSerializer().serializeToString(svg)],{type:"image/svg+xml"}))};
+ const login=async()=>{try{await api.login(password);setPassword("");await session()}catch(e:any){notice(e.message)}};
+ const logout=async()=>{try{await api.logout();stopMic();stopVoice();setAuth("login");setMessages([]);setItems({tasks:[],reminders:[],events:[],notes:[]})}catch(e:any){notice(e.message)}};
+ const chips=[["Time",Clock,"time"],["Report",Newspaper,"report"],["Tasks",CheckSquare,"tasks"],["Notes",NotebookPen,"my notes"],["Joke",Laugh,"joke"],["Who?",HelpCircle,"who are you"]] as const;
+ const toastEl=toast&&<div role="status" className="toast">{toast}</div>;
+ if(auth!=="ready")return <main className="authShell"><section className="login"><h1>Ragavan<span className="dot">.</span></h1><p>രാഘവൻ · Your personal voice companion</p>{auth==="login"?<form onSubmit={e=>{e.preventDefault();login()}}><label>Access password<input type="password" required value={password} onChange={e=>setPassword(e.target.value)} autoComplete="current-password"/></label><button className="btn">Sign in</button></form>:<><p>{auth==="checking"?"Connecting…":"Could not reach the server."}</p><button className="btn" onClick={session}>Retry connection</button></>}</section>{toastEl}</main>;
+ return <div className="app"><header><div><h1 className="logo">Ragavan<span className="dot">.</span> <span className="ml">രാഘവൻ</span></h1><div className="connection">{online?<Wifi size={12}/>:<WifiOff size={12}/>} {online?"Connected":"Reconnecting"} · Malayalam-first companion</div></div><div className="headRight"><span className={"status "+status.toLowerCase()}>{status}</span><button className="gear" aria-label="Settings" onClick={()=>setDrawer(true)}><Settings size={21}/></button>{required&&<button className="iconBtn" aria-label="Sign out" onClick={logout}><LogOut size={17}/></button>}</div></header>
+ <main><section className={"stage "+prefs.background} aria-label="Ragavan character">{prefs.bubble&&<div className="bubble">{bubble}</div>}<RagavanBlob expression={status==="Listening"?"side":status==="Thinking"?"q":prefs.expression} accessory={prefs.accessory} mood={prefs.mood} speaking={status==="Speaking"} listening={status==="Listening"}/><div className="moodLabel"><strong>{prefs.mood[0].toUpperCase()+prefs.mood.slice(1)}</strong><span>{MOOD_ML[prefs.mood]} · Character mood</span></div><button className="power" disabled={busy.current} onClick={()=>send("power up")}><Zap size={16}/>Power Up</button></section>
+ <section className="chat" ref={chatRef} aria-label="Conversation" role="log" aria-live="polite">
+ {messages.length===0&&<div className="msg ragavan"><div className="avatar">രാ</div><div className="msgBody"><p>{WELCOME[prefs.lang]}</p></div></div>}
+ {messages.map(m=><div className={"msg "+m.role} key={m.id}>{m.role==="ragavan"&&<div className="avatar">രാ</div>}<div className="msgBody"><p>{m.text}</p><small>{msgTime(m.at)} {m.intent&&<span className="intent">{m.intent}</span>}{m.role==="ragavan"&&<button className="replay" aria-label="Read this message" onClick={()=>say(m.text,prefs,true)}><Volume2 size={14}/></button>}</small></div></div>)}
+ </section><div className="chips">{chips.map(([label,Icon,cmd])=><button key={label} className="chip" disabled={busy.current} onClick={()=>send(cmd)}><Icon size={15}/>{label}</button>)}</div>
+ <form className="composer" onSubmit={e=>{e.preventDefault();send()}}><button type="button" className={"mic "+(status==="Listening"||wakeOn?"live":"")} onClick={()=>startMic(false)} aria-label={recognition.current?"Stop microphone":"Start microphone"}>{recognition.current?<MicOff size={20}/>:<Mic size={20}/>}</button><input maxLength={2000} value={input} onChange={e=>setInput(e.target.value)} placeholder="Type a message… / സമയം എത്രയാ" aria-label="Message"/><button className="send" disabled={!input.trim()||busy.current} aria-label="Send"><Send size={19}/></button></form></main>
+ <div className="summaryBar"><button onClick={()=>{setTab("manager");setDrawer(true)}}><CheckSquare size={16}/>{items.tasks.filter(x=>!x.done).length} pending tasks</button><button onClick={()=>{setTab("manager");setDrawer(true)}}><Clock size={16}/>{items.reminders.filter(x=>!x.done&&!x.fired).length} upcoming reminders</button><button onClick={()=>{setTab("engine");setDrawer(true)}}><Zap size={16}/>Mood studio</button>{status==="Speaking"&&<button onClick={stopVoice}>Stop speech</button>}</div>
+ {toastEl}{drawer&&<div className="overlay" onClick={()=>setDrawer(false)}><aside className="drawer" role="dialog" aria-modal="true" aria-label="Settings" onClick={e=>e.stopPropagation()}><div className="drawerHead"><strong>Settings</strong><button autoFocus className="iconBtn" aria-label="Close settings" onClick={()=>setDrawer(false)}><X size={20}/></button></div><nav className="tabs">{["voice","look","manager","engine","home","data"].map(t=><button key={t} className={tab===t?"active":""} onClick={()=>setTab(t)}>{t}</button>)}</nav>
+ {tab==="voice"&&<><section className="block"><h4>Malayalam voice · മലയാളം</h4><label>Engine<select value={prefs.engine} onChange={e=>update({engine:e.target.value as Prefs["engine"]})}><option value="auto">Auto</option><option value="sarvam" disabled={!caps?.sarvamConfigured}>Sarvam Bulbul v3</option><option value="browser">Browser speech</option></select></label><label>Speaker<select value={prefs.speaker} onChange={e=>update({speaker:e.target.value})}>{SPEAKERS.map(s=><option key={s} value={s}>{SPEAKER_LABELS[s]||s}</option>)}</select></label><p className="muted">{caps?.sarvamConfigured?"Sarvam key configured (live service not yet verified).":"Sarvam unavailable until configured on the server."}</p>{!hasMalayalamVoice()&&<p className="warn">No Malayalam browser voice detected. Install one or configure Sarvam.</p>}<label className="check"><input type="checkbox" checked={prefs.autoVoice} onChange={e=>update({autoVoice:e.target.checked})}/>Read responses automatically (sends text to chosen voice provider)</label><div className="row"><button className="btn" onClick={()=>say("ഹായ്! ഞാൻ രാഘവൻ.",{...prefs,lang:"ml"},true)}><Volume2 size={15}/>Test Malayalam</button><button className="btn ghost" onClick={stopVoice}>Stop</button></div></section>
+ <section className="block"><h4>Wake phrase</h4><p className="muted">Opt-in microphone listening. Your browser may use its speech recognition service. Stop any time.</p><label>Wake phrase<input value={wakeDraft} maxLength={50} onChange={e=>setWakeDraft(e.target.value)}/></label><button className="btn ghost" onClick={()=>update({wakePhrase:wakeDraft})}>Save phrase</button> <button className="btn" onClick={()=>startMic(true)}>{wakeOn?"Stop wake listening":"Start wake listening"}</button><label className="check"><input type="checkbox" checked={prefs.hourly} onChange={e=>update({hourly:e.target.checked})}/>Hourly report ({caps?.timezone})</label><button className="btn ghost" onClick={async()=>{try{const m=await api.reportNow();addMessage(m)}catch(e:any){notice(e.message)}}}>Report now</button></section>
+ <section className="block"><h4>Voice log</h4><label className="check"><input type="checkbox" checked={prefs.voiceLogEnabled} onChange={e=>update({voiceLogEnabled:e.target.checked})}/>Keep command transcripts in voice log</label>{log.slice(-12).reverse().map(v=><p className="muted" key={v.id}>{v.heard} → {v.intent}</p>)}<button className="btn ghost" onClick={async()=>{try{await api.clear("voiceLog");setLog([])}catch(e:any){notice(e.message)}}}>Clear voice log</button></section></>}
+ {tab==="look"&&<><section className="block"><h4>Expressions</h4><div className="grid">{EXPRESSIONS.map(x=><button className={prefs.expression===x?"sel":""} key={x} onClick={()=>update({expression:x})}>{x}</button>)}</div><h4>Accessories</h4><div className="grid">{ACCESSORIES.map(x=><button className={prefs.accessory===x?"sel":""} key={x} onClick={()=>update({accessory:x})}>{x}</button>)}</div></section><section className="block"><h4>Language and background</h4><div className="grid">{(["ml","manglish","en"] as const).map(l=><button key={l} className={prefs.lang===l?"sel":""} onClick={()=>{stopMic();update({lang:l});setBubble(WELCOME[l])}}>{l==="ml"?"മലയാളം":l}</button>)}</div><div className="grid">{["white","transparent","black","green"].map(b=><button className={prefs.background===b?"sel":""} key={b} onClick={()=>update({background:b})}>{b}</button>)}</div><label className="check"><input type="checkbox" checked={prefs.bubble} onChange={e=>update({bubble:e.target.checked})}/>Speech bubble</label><button className="btn" onClick={exportSVG}><Download size={15}/>Export SVG</button></section></>}
+ {tab==="manager"&&groups.map(g=><ManagerList name={g} key={g} items={items[g]} change={refreshItems} error={notice}/>)}
+ {tab==="engine"&&<><section className="block"><h4>Character mood engine</h4><p className="muted">Deterministic character behavior from manual sliders, not human emotion detection.</p>{sliders.map(k=><label key={k}>{k}: {draft[k]}{k==="temp"?" °C":"%"}<input type="range" min={0} max={k==="temp"?50:100} value={draft[k]} onChange={e=>setDraft(d=>({...d,[k]:Number(e.target.value)}))}/></label>)}<button className="btn" onClick={applyMood}>Apply mood</button><h4 className="spaceTop">Manual mood</h4><div className="grid">{Object.entries(MOOD_EXPR).map(([m,expression])=><button key={m} className={prefs.mood===m?"sel":""} onClick={()=>update({mood:m,expression})}>{m}</button>)}</div></section><section className="block"><h4>Mood history</h4>{history.slice(-12).reverse().map(h=><p key={h.id} className="muted"><strong>{h.mood}</strong> · {h.reason||"Recorded mood"}<br/>{msgTime(h.at)}</p>)}</section><section className="block"><h4>Optional language model</h4><p className="muted">{caps?.llmConfigured?"Endpoint configured; live calls are verified only when requested.":"No language model configured. Local command engine remains operational."}</p><label className="check"><input type="checkbox" disabled={!caps?.llmConfigured} checked={prefs.llmEnabled} onChange={e=>update({llmEnabled:e.target.checked})}/>Send unmatched chat messages to configured LLM (no tools, notes or chat history)</label></section></>}
+ {tab==="home"&&<section className="block"><h4>Home Assistant</h4><p className="muted">Only server-configured entities are supported. Service acceptance does not prove physical device state.</p>{(["light","fan","media_player"] as const).map(d=><div key={d} className="device"><strong>{d==="media_player"?"Music":d}</strong><span className="muted">{caps?.haConfigured&&caps.haEntities[d]?"Configured":"Not configured"}</span><div className="row"><button className="btn" disabled={!caps?.haConfigured||!caps.haEntities[d]} onClick={()=>haAction(d,d==="media_player"?"media_play":"turn_on")}>{d==="media_player"?"Play":"On"}</button><button className="btn ghost" disabled={!caps?.haConfigured||!caps.haEntities[d]} onClick={()=>haAction(d,d==="media_player"?"media_pause":"turn_off")}>{d==="media_player"?"Pause":"Off"}</button></div></div>)}</section>}
+ {tab==="data"&&<><section className="block"><h4>Data and privacy</h4><p className="muted">Tasks, notes, chats and preferences are stored on your Ragavan server. Export or clear your records. Browser speech and optional configured services may send data outside the device.</p><button className="btn" onClick={async()=>{try{download("ragavan-data.json",new Blob([JSON.stringify(await api.export(),null,2)],{type:"application/json"}))}catch(e:any){notice(e.message)}}}><Download size={15}/>Export all data</button><div className="grid spaceTop">{["messages","voiceLog","moodHistory",...groups].map(n=><button key={n} onClick={async()=>{if(!confirm("Permanently clear "+n+"?"))return;try{await api.clear(n);await refresh()}catch(e:any){notice(e.message)}}}>Clear {n}</button>)}</div></section><section className="block"><h4>Connection</h4><button className="btn ghost" onClick={()=>refresh().then(()=>notice("Data refreshed")).catch(e=>notice(e.message))}><RefreshCw size={15}/>Refresh server data</button></section></>}
+ </aside></div>}</div>
 }

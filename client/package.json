@@ -1,10 +1,10 @@
 {
   "name": "ragavan-client",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite --port 5173 --host",
+    "dev": "vite --port 5173 --host 127.0.0.1",
     "build": "tsc -b && vite build",
     "preview": "vite preview --port 4173"
   },
@@ -16,8 +16,8 @@
   "devDependencies": {
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
-    "@vitejs/plugin-react": "^4.3.4",
+    "@vitejs/plugin-react": "^5.2.0",
     "typescript": "^5.6.3",
-    "vite": "^5.4.11"
+    "vite": "^7.3.8"
   }
 }

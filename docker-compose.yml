@@ -2,11 +2,17 @@ services:
   ragavan:
     build: .
     ports:
-      - "8787:8787"
-    env_file:
-      - .env
+      - "127.0.0.1:8787:8787"
+    env_file: .env
+    environment:
+      HOST: 0.0.0.0
+      NODE_ENV: production
+      DATA_DIR: /app/server/data
     volumes:
       - ragavan-data:/app/server/data
     restart: unless-stopped
+    init: true
+    security_opt:
+      - no-new-privileges:true
 volumes:
   ragavan-data:

@@ -1,15 +1,26 @@
 {
-  "name": "ragavan-fullstack",
-  "version": "1.0.0",
+  "name": "ragavan",
+  "version": "2.0.0",
   "private": true,
   "description": "Ragavan — Malayalam voice-assisted personal manager. React client + Node API + Sarvam Bulbul TTS proxy.",
-  "workspaces": ["client", "server"],
+  "workspaces": [
+    "client",
+    "server"
+  ],
   "scripts": {
-    "dev": "concurrently -n server,client -c teal,orange \"npm run dev -w server\" \"npm run dev -w client\"",
+    "dev": "concurrently -k -n server,client \"npm run dev -w server\" \"npm run dev -w client\"",
     "build": "npm run build -w client",
     "start": "npm run start -w server",
-    "prod": "npm run build && npm run start"
+    "prod": "npm run build && npm run start",
+    "test": "node --test tests/*.test.js",
+    "check": "npm run build && npm test",
+    "audit:prod": "npm audit --omit=dev --audit-level=high"
   },
-  "devDependencies": { "concurrently": "^9.1.0" },
-  "engines": { "node": ">=18" }
+  "devDependencies": {
+    "concurrently": "^9.1.0"
+  },
+  "engines": {
+    "node": ">=22.12"
+  },
+  "type": "module"
 }

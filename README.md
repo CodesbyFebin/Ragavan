@@ -1,112 +1,69 @@
-# Ragavan · രാഘവൻ — Full-Stack Source
+# Ragavan · രാഘവൻ
 
-Malayalam-first voice-assisted personal manager. Blue blob character, chat-first
-full-white UI, speech bubble on top of his head, wake word **“Rakavooo”**,
-hourly spoken reports, Sarvam Bulbul Malayalam TTS with browser fallback.
+**Malayalam-first mood-aware personal voice companion.** Ragavan combines a hand-authored animated character with a persistent personal organizer and a deterministic multilingual command engine. Real optional server-side voice, LLM and home automation adapters have clear configuration and failure states.
 
-## Stack
+## Run locally
 
-| Layer | Tech |
-|---|---|
-| Client | React 18 + Vite + TypeScript (`client/`) |
-| Server | Node 18+ + Express (`server/`) |
-| Database | JSON file `server/data/db.json` (zero native deps, atomic writes) |
-| Malayalam TTS | Sarvam Bulbul `bulbul:v3`, proxied server-side (key never reaches browser) |
-| Browser TTS | `speechSynthesis`, Malayalam voices ranked first, natural/neural preferred |
-| Speech in | Web Speech API (`ml-IN`), push-to-talk + continuous Rakavooo wake listening |
-| Live push | Server-Sent Events `/api/events/stream` (hourly reports, due reminders) |
-| Home Assistant | Optional REST proxy (`HA_URL` + `HA_TOKEN`) |
+Requires Node.js 22.12+ (22 or 24 LTS) and npm.
 
-## Quick start
-
-```bash
-npm install
-cp .env.example .env        # add SARVAM_API_KEY (dashboard.sarvam.ai)
-npm run dev                 # server :8787 + client :5173 (proxies /api)
+```sh
+npm ci
+cp .env.example .env
+npm run dev
 ```
 
-Open http://localhost:5173 — say **Rakavooo** after enabling wake listening in
-Settings → Voice, or tap chips: Time, Report, Tasks, Joke, Lights, Music,
-Power Up, Who?
+Open http://localhost:5173. The API runs at http://127.0.0.1:8787; Vite proxies same-origin API calls. No API key is required for the character, text commands, memory, manager, mood studio or reports. To run the built application locally:
 
-Production (single port, server serves built client):
-
-```bash
-npm run prod                # build client, serve everything on :8787
-# or Docker:
-docker compose up --build   # http://localhost:8787, data in named volume
+```sh
+npm run check
+npm start
 ```
 
-## Wiring
+Open http://localhost:8787. Set a strong unique `RAGAVAN_PASSWORD` before exposing it to a network. The server rejects passwordless network/production startup. See [deployment](docs/DEPLOYMENT.md).
 
-```
-Browser (React) ──REST──▶ Express API ──▶ db.json (prefs/tasks/chat/…)
-      │                      │
-      │                      ├──▶ Sarvam Bulbul TTS (ml-IN mp3, mood pace)
-      │                      ├──▶ Home Assistant REST (optional)
-      ◀──SSE push────────────┤    hourly report + due reminders
-      └── Web Speech API ────┘    wake word + browser-voice fallback
-```
+## Working capabilities
 
-### API
+- **Character:** 16 expressions, eight optional accessories plus none, eye blinking, animated expressions and speech movement, a configurable stage and character-only SVG export. The retained character geometry originates from the supplied mood-aware prototype.
+- **Mood studio:** eight manual inputs (energy, comfort, social, light, temperature, joy, focus, calm); deterministic ordered rules, explanatory history and 11 manual moods. Character state is not a mental health assessment or camera-based emotion detector.
+- **Chat and command engine:** Malayalam, Manglish and English. Try `സമയം എത്രയാ`, `samayam`, `time`, `tasks`, `add task finish notes`, `remember my appointment is Friday`, `my notes`, `remind me call Amma` (one hour), `report`, `joke`, `power up`. The engine is rule-based; an optional LLM handles unrecognized messages only.
+- **Manager:** create, complete and delete tasks, reminders, dated events and notes; reminders/events accept local date and time, stored as UTC. Reports use configured timezone (default Asia/Kolkata).
+- **Realtime:** authenticated SSE pushes persisted reminders and hourly reports; reconnect reloads records. No browser notification or speech while browser is closed.
+- **Voice:** browser speech synthesis and recognition, opt-in wake phrase, optional Sarvam Bulbul v3 text-to-speech, bounded in-memory audio cache and stop playback. A browser may use network-backed recognition/synthesis, and microphone permission is required.
+- **Data control:** local JSON persistence, user-visible errors for failed mutations, voice transcript log opt-in, authenticated export and selective deletion.
+- **Optional smart home:** explicit commands `lights on`, `lights off`, `fan on`, `music off` or Home settings. Calls only configured entity IDs and allowlisted services. Service acknowledgement is not physical state verification.
 
-| Endpoint | What |
-|---|---|
-| `GET /api/health` | status, `sarvamConfigured`, `haConfigured`, speakers |
-| `GET/PUT /api/prefs` | language, expression, accessory, engine, speaker, hourly… |
-| `GET/POST/PATCH/DELETE /api/:collection` | `messages tasks reminders events notes moodHistory voiceLog` |
-| `POST /api/command` `{text, lang}` | parser → `{reply, intent, expression, mood}`; also writes chat + voice log; `add task …` / `remind me …` mutate data |
-| `GET /api/report` · `POST /api/report/now` | hourly report text / broadcast now |
-| `POST /api/tts/sarvam` `{text, speaker, mood}` | returns `audio/mpeg`; 501 if no key, real Sarvam status on failure |
-| `POST /api/ha/call-service` | Home Assistant proxy |
-| `GET /api/events/stream` | SSE: `report`, `reminder` events |
+## Optional providers (not required)
 
-## Voice behaviour
+Configure `.env` **server-side only**; never commit credentials.
 
-- Engine **Auto** = Sarvam when `SARVAM_API_KEY` is set on the server and
-  language is Malayalam, else browser voice. Explicit Sarvam/Browser selectable.
-- Speakers: Neha, Pooja, Ishita, Kavya, Shubh, Rahul, Mani.
-- Replies split into sentences, fetched per sentence, cached in memory —
-  repeats cost 0 API calls. Mood sets pace (excited faster, sleepy slower).
-- Sarvam failure surfaces the real status (e.g. `403`) and falls back to the
-  browser voice instead of going silent.
-- No Malayalam browser voice? The panel warns you. Edge ships the Malayalam
-  “Swara” natural voice; Chrome/Windows usually need Sarvam.
+| Provider | Environment | Status |
+|---|---|---|
+| Sarvam | `SARVAM_API_KEY` | Real REST adapter; select Sarvam or Auto, test Malayalam. No live key supplied in validation. |
+| LLM | Full `LLM_URL`, `LLM_MODEL`, optionally `LLM_API_KEY` | OpenAI-compatible chat-completions request; explicitly enable in Engine. Only unmatched text, language and character mood are transmitted. No tools or persistence claims. |
+| Home Assistant | `HA_URL`, `HA_TOKEN` and one or more `HA_LIGHT_ENTITY`, `HA_FAN_ENTITY`, `HA_MEDIA_ENTITY` | Real scoped service adapter. No physical device or account was connected in validation. |
 
-## Commands
+Wake recognition requires a compatible browser and HTTPS or localhost. Automatic speech is off by default. Speak a particular response with its speaker button, or switch on automatic speech. Browser speech support and Malayalam voices vary by OS.
 
-`time · സമയം എത്രയാ` · `report` · `tasks` · `add task buy milk` ·
-`remind me call amma` · `joke` · `lights` · `music` · `power up` ·
-`who are you` · `sleep` — in Malayalam, Manglish, or English.
+## Architecture
 
-## Project tree
-
-```
-ragavan-fullstack/
-├── client/src/
-│   ├── App.tsx                  chat-first UI + Settings drawer
-│   ├── components/RagavanBlob.tsx  blue blob, 16 expressions, 8 accessories
-│   ├── lib/api.ts               REST + SSE client
-│   ├── lib/voice.ts             Sarvam/browser TTS, voice ranking, recognition
-│   └── types.ts
-├── server/src/
-│   ├── index.js                 Express app, CRUD, command, TTS, HA, static
-│   ├── parser.js                Malayalam/Manglish/English command engine
-│   ├── report.js                hourly report builder
-│   ├── sarvam.js                Bulbul proxy (server-side key)
-│   ├── scheduler.js             SSE hub + hourly/reminder scheduler
-│   ├── ha.js                    Home Assistant proxy
-│   └── db.js                    JSON database
-├── Dockerfile · docker-compose.yml · .env.example
-└── package.json                 npm workspaces: dev / build / prod
+```text
+React/Vite app ── same-origin REST ── Express API
+     │                              ├── atomic JSON database
+     │                              ├── deterministic command/mood engines
+     │                              ├── opt-in Sarvam/LLM/Home Assistant
+     └── authenticated EventSource ◄─ reminder/hourly scheduler
 ```
 
-## Notes
+See [API](docs/API.md), [audit](docs/AUDIT.md), [deployment](docs/DEPLOYMENT.md), [verification](docs/VERIFICATION.md).
 
-- Full white background everywhere; SVG export defaults to white, transparent
-  selectable in Settings → Look.
-- No blueprint. Character only, no scenery.
-- Wake listening needs Chrome/Edge and a secure context (localhost counts).
-- For a 24/7 speaker setup, run the server on any always-on box (Pi, mini-PC)
-  on your LAN and open the client on a tablet/phone pointed at it; a bare USB
-  stick in a Bluetooth speaker has no compute and cannot wake or run an LLM.
+## Tests
+
+```sh
+npm test                 # Node test runner; temporary database
+npm run build            # TypeScript + production bundle
+npm run audit:prod       # production dependency vulnerability check
+```
+
+CI runs the build and tests on Node 22 and 24. The project is a **single-user, single-server** release candidate, not a multi-tenant hosted SaaS. The JSON storage is not suitable for replicas/concurrent server processes. See deployment notes for backup/restore, HTTPS and scaling limitations.
+
+Optional browser smoke test (after building): install Python Playwright and its Chromium browser, then run `python tests/browser_smoke.py`. Set `RAGAVAN_CHROMIUM_PATH` to an existing Chromium executable if needed. The test starts an isolated local server and does not use production credentials or data.
