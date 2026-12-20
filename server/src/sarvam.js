@@ -36,3 +36,46 @@ export function decodeMp3(b64){
   throw error("Sarvam returned invalid MP3 audio",502);
  return audio;
 }
+
+// Short, explicitly submitted recordings only. Validate container signatures;
+// the upstream decoder validates duration and codec. No recordings are saved.
+export const STT_MAX_BYTES=4*1024*1024;
+export const STT_MODEL="saaras:v4";
+export function audioFormat(audio,type){
+ if(!Buffer.isBuffer(audio)||audio.length<16||audio.length>STT_MAX_BYTES)throw error("Audio must be between 16 bytes and 4 MiB",400);
+ const mime=String(type||"").split(";")[0].toLowerCase(),head=audio.subarray(0,16);
+ const formats={
+  "audio/mpeg":["mp3",head.subarray(0,3).toString()==="ID3"||(head[0]===255&&(head[1]&224)===224)],
+  "audio/wav":["wav",head.subarray(0,4).toString()==="RIFF"&&head.subarray(8,12).toString()==="WAVE"],
+  "audio/x-wav":["wav",head.subarray(0,4).toString()==="RIFF"&&head.subarray(8,12).toString()==="WAVE"],
+  "audio/webm":["webm",head.subarray(0,4).equals(Buffer.from([26,69,223,163]))],
+  "audio/ogg":["ogg",head.subarray(0,4).toString()==="OggS"],
+  "audio/mp4":["mp4",head.subarray(4,8).toString()==="ftyp"],
+  "audio/x-m4a":["m4a",head.subarray(4,8).toString()==="ftyp"]
+ };
+ if(!Object.hasOwn(formats,mime)||!formats[mime][1])throw error("Unsupported or invalid recording; use MP3, WAV, WebM, Ogg or M4A",415);
+ return {mime,extension:formats[mime][0]};
+}
+export async function sarvamSTT(audio,type,lang="ml"){
+ const key=process.env.SARVAM_API_KEY;
+ if(!key)throw error("Sarvam speech recognition not configured",503);
+ if(!["ml","manglish","en"].includes(lang))throw error("Invalid language");
+ const {mime,extension}=audioFormat(audio,type);
+ const form=new FormData();
+ form.append("file",new Blob([audio],{type:mime}),"recording."+extension);
+ form.append("model",STT_MODEL);
+ form.append("language_code",lang==="en"?"en-IN":"ml-IN");
+ form.append("mode",lang==="manglish"?"translit":"transcribe");
+ const start=Date.now();
+ const response=await providerFetch("https://api.sarvam.ai/speech-to-text",{method:"POST",headers:{"api-subscription-key":key},body:form,signal:AbortSignal.timeout(25000),redirect:"error"},"Sarvam recognition");
+ const body=await readProviderJSON(response,256*1024);
+ if(typeof body?.transcript!=="string"||!body.transcript.trim())throw error("No speech recognized; try a clear short recording",422);
+ return {transcript:body.transcript.trim().slice(0,2000),language:lang==="en"?"en-IN":"ml-IN",model:STT_MODEL,elapsedMs:Date.now()-start};
+}
+export const STT_SAMPLE="നമസ്കാരം. ഇന്ന് നല്ലൊരു ദിവസമാണ്.";
+export async function speechRoundTrip(){
+ const audio=await sarvamTTS({text:STT_SAMPLE,speaker:"mani",mood:"calm",lang:"ml-IN"});
+ const result=await sarvamSTT(audio,"audio/mpeg","ml");
+ const normalize=s=>s.normalize("NFC").replace(/[^\p{L}\p{M}\p{N}]/gu,"");
+ return {...result,expected:STT_SAMPLE,match:normalize(result.transcript)===normalize(STT_SAMPLE),source:"synthesized Malayalam reference"};
+}

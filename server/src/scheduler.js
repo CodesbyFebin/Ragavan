@@ -1,5 +1,6 @@
 import {db,transaction,id} from "./db.js";
 import {buildReport} from "./report.js";
+import {dispatchPush} from "./push.js";
 import {error} from "./validation.js";
 const clients=new Map();
 export function sseHandler(req,res){
@@ -24,11 +25,12 @@ let lastHour=hourKey(new Date());
 export function tick(now=new Date()){
  const due=db().reminders.filter(r=>!r.done&&!r.fired&&Number.isFinite(Date.parse(r.at))&&Date.parse(r.at)<=now.getTime()).map(r=>r.id);
  if(due.length){
-  const msgs=transaction(d=>due.map(rid=>{const r=d.reminders.find(x=>x.id===rid);r.fired=true;
+  const msgs=transaction(d=>due.map(rid=>{const r=d.reminders.find(x=>x.id===rid);r.fired=true;r.firedAt=now.toISOString();
    const label={ml:"ഓർമ്മിപ്പിക്കൽ: ",manglish:"Ormippikkal: ",en:"Reminder: "}[d.prefs.lang];
    const m={id:id(),role:"ragavan",text:label+r.title,intent:"REMINDER",at:now.toISOString()};d.messages.push(m);return m}));
   for(const m of msgs)broadcast("reminder",m);
  }
+ void dispatchPush(now.getTime()).catch(()=>console.error("Reminder push worker failed"));
  const hour=hourKey(now);
  if(hour!==lastHour){lastHour=hour;if(db().prefs.hourly)recordReport()}
 }

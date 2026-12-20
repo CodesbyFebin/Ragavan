@@ -1,6 +1,6 @@
 # API contract
 
-All JSON mutations use `Content-Type: application/json`. Same-origin requests only; no permissive CORS. Network/production requires a password. Sessions are 12-hour opaque server-side tokens in HttpOnly SameSite=Strict cookies for first-party use, or memory-only bearer tokens for an explicitly configured APP_ORIGIN. Remote GET/mutations/SSE require Authorization: Bearer <token>; remote login returns that token, and remote cookies never authenticate.
+JSON mutations use `Content-Type: application/json`; STT accepts bounded raw audio. Same-origin or exact allowlisted cross-origin requests only; no permissive CORS. Network/production requires a password. Sessions are 12-hour opaque server-side tokens in HttpOnly SameSite=Strict cookies for first-party use, or memory-only bearer tokens for an explicitly configured APP_ORIGIN. Remote GET/mutations/SSE require Authorization: Bearer <token>; remote login returns that token, and remote cookies never authenticate.
 
 | Method | Endpoint | Behavior |
 |---|---|---|
@@ -21,6 +21,14 @@ All JSON mutations use `Content-Type: application/json`. Same-origin requests on
 | POST | /api/report/now | Persist and push report |
 | GET | /api/events/stream | SSE hello, report, reminder, mood; heartbeat |
 | POST | /api/tts/sarvam | `{text,speaker,mood,lang}` returns MP3 |
+| POST | /api/stt/sarvam?lang=ml | Raw audio body under 4 MiB, supported audio MIME, returns transcript/model/elapsedMs; ml, manglish or en |
+| POST | /api/stt/test | Fixed TTS → STT Malayalam reference roundtrip; returns transcript, expected, match |
+| POST | /api/ai/test | Fixed non-private Malayalam prompt, provider, model, reply, elapsedMs |
+| GET | /api/push/key | Public VAPID key only |
+| POST | /api/push/subscribe | Browser PushSubscription JSON, known HTTPS push service only |
+| POST | /api/push/status | `{endpoint}`; subscription status |
+| POST | /api/push/unsubscribe | `{endpoint}`; revoke server subscription |
+| POST | /api/push/test | `{endpoint}`; send private generic test, acceptance not delivery |
 | POST | /api/ha/call-service | `{domain,service}`; approved entity scoped server-side |
 | GET | /api/export | JSON export of all personal records |
 

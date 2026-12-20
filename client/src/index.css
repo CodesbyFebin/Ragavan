@@ -52,7 +52,7 @@ header{display:flex;justify-content:space-between;align-items:center;padding:6px
 .tabs button{border:1px solid #E5E7EB;background:#fff;border-radius:999px;padding:7px 14px;text-transform:capitalize;font-weight:600}
 .tabs button.active{background:#0E4D64;color:#fff;border-color:#0E4D64}
 .block{border:1px solid #E5E7EB;border-radius:18px;padding:16px;margin-bottom:14px;background:#fff}
-.block h4{margin:0 0 12px;color:#0E4D64}
+.block h3{margin:0 0 12px;color:#0E4D64}
 .block label{display:flex;flex-direction:column;gap:6px;margin-bottom:12px;font-weight:600;font-size:14px}
 .block label.check{flex-direction:row;align-items:center}
 .block input,.block select{border:1px solid #E5E7EB;border-radius:11px;padding:10px 12px;font:inherit;background:#fff;width:100%}
@@ -143,7 +143,7 @@ body{background:#f5f8fa;color:var(--ink)}
 .chatPanel{border:1px solid var(--line);border-radius:24px;margin-top:16px;padding:14px;min-width:0}
 .chatPanel .chat{border:0;padding:8px 2px;margin:0;border-radius:0;min-height:160px}
 .sectionHead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 11px;flex-wrap:wrap}
-.sectionHead h2{font-size:16px;margin:0;color:#0e4d64}.sectionHead h4{margin:0}
+.sectionHead h2{font-size:16px;margin:0;color:#0e4d64}.sectionHead h3{margin:0}
 .searchBox{display:flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:10px;padding:7px 10px;color:var(--muted);min-width:0}
 .searchBox input{background:none;border:0;min-width:0;width:140px;font:inherit;font-size:13px;color:var(--ink)}
 .managerItems{max-height:340px;overflow:auto;margin:0 0 12px}
@@ -156,3 +156,11 @@ body{background:#f5f8fa;color:var(--ink)}
 .login{box-shadow:0 16px 60px #0e4d6410}.authShell{min-height:100dvh}.msgBody p{white-space:pre-wrap}
 @media(min-width:1000px){.chatPanel{margin:0}.chatPanel .chat{min-height:330px;max-height:330px}}
 @media(max-width:480px){.chatPanel{padding:11px}.searchBox{flex:1}.searchBox input{width:100%}.drawer{max-width:100vw;width:100vw;padding:16px}.stage.black .moodLabel span,.stage.green .moodLabel span{color:#fff}}
+
+/* 2.2: WCAG-friendly contrast, touch targets, and compact notification controls. */
+.drawer h3{font-size:16px}.drawerHead h2{font-size:20px;margin:0}.overview h3{display:flex;gap:7px;align-items:center}
+.avatar{background:#0e7099}.power{background:#ba2736}.status.speaking{color:#08634f}
+.stage.green .moodLabel{background:#fff;border-radius:9px;padding:6px 9px}.stage.green .moodLabel strong,.stage.green .moodLabel span{color:#173c49}
+.block input[type=file]{padding:6px;max-width:100%;overflow:hidden}.row{flex-wrap:wrap;justify-content:flex-start}
+.replay{min-width:28px;min-height:28px}.btn,.chip,.tabs button,.summaryBar button{min-height:44px}
+@media(max-width:480px){.headRight{flex-wrap:wrap;justify-content:flex-end}.gear{width:44px;height:44px}.drawer .row .btn{flex:1;justify-content:center}.status{max-width:120px;white-space:normal}}
