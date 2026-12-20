@@ -19,7 +19,7 @@ let cache;
 function persist(data){
   fs.mkdirSync(dir,{recursive:true,mode:0o700});
   const tmp=dbFile+"."+randomUUID()+".tmp";
-  try{fs.writeFileSync(tmp,JSON.stringify(data,null,2),{mode:0o600,flag:"wx"});fs.renameSync(tmp,dbFile)}
+  try{const fd=fs.openSync(tmp,"wx",0o600);try{fs.writeFileSync(fd,JSON.stringify(data,null,2));fs.fsyncSync(fd)}finally{fs.closeSync(fd)}fs.renameSync(tmp,dbFile)}
   finally{if(fs.existsSync(tmp))fs.unlinkSync(tmp)}
 }
 export function db(){
@@ -28,6 +28,9 @@ export function db(){
   if(fs.existsSync(dbFile)){
     const existing=JSON.parse(fs.readFileSync(dbFile,"utf8"));
     if(!existing||typeof existing!=="object"||Array.isArray(existing)||COLLECTIONS.some(n=>existing[n]!==undefined&&!Array.isArray(existing[n])))throw new Error("Invalid database; restore a known-good backup before starting.");
+    if(existing.schemaVersion!==undefined&&![1,2].includes(existing.schemaVersion))throw new Error("Unsupported database schema; restore a compatible backup.");
+    if(existing.prefs!==undefined&&(!existing.prefs||typeof existing.prefs!=="object"||Array.isArray(existing.prefs)))throw new Error("Invalid preferences in database");
+    // No silent migration of future schemas or incompatible data.
     cache={...initial,...existing,schemaVersion:2,prefs:{...initial.prefs,...existing.prefs}};
   }else{persist(initial);cache=initial}
   return cache;

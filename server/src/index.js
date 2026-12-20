@@ -8,7 +8,7 @@ import {db,transaction,id,COLLECTIONS} from "./db.js";
 import {runCommand} from "./parser.js";
 import {buildReport} from "./report.js";
 import {sarvamTTS,SPEAKERS} from "./sarvam.js";
-import {sseHandler,startScheduler,recordReport,broadcast} from "./scheduler.js";
+import {sseHandler,startScheduler,recordReport,broadcast,tick,closeExpiredStreams,closeStreams} from "./scheduler.js";
 import {haConfigured,haEntities,haCallService} from "./ha.js";
 import {llmConfigured,chatCompletion} from "./llm.js";
 import {computeMood} from "./mood.js";
@@ -18,6 +18,9 @@ export function createApp(){
  assertConfig();db();
  const app=express();app.disable("x-powered-by");
  const sessions=new Map(),rate=new Map();
+ const SESSION_LIMIT=64,RATE_LIMIT=2048;
+ let providerRequests=0;
+ async function providerWork(fn){if(providerRequests>=4)throw error("Voice or device provider busy; retry shortly",503);providerRequests++;try{return await fn()}finally{providerRequests--}}
  const now=()=>Date.now();
  const digest=s=>createHash("sha256").update(s).digest();
  // A first-party session stays HttpOnly. The allowlisted remote frontend gets
@@ -29,13 +32,15 @@ export function createApp(){
  };
  const authorized=req=>{
   if(!config.password)return !req.ragavanRemoteOrigin;
-  const session=sessions.get(token(req));
+  const key=token(req),session=sessions.get(key);
+  if(session&&session.until<=now())sessions.delete(key);
   return Boolean(session&&session.until>now()&&session.mode===(req.ragavanRemoteOrigin?"bearer":"cookie"));
  };
  const cookie=(res,t,maxAge)=>res.cookie("ragavan_session",t,{httpOnly:true,sameSite:"strict",secure:config.secure,path:"/",maxAge});
  function throttle(req,kind,limit){
   const key=kind+":"+req.ip;const t=now();
   for(const [k,v] of rate)if(v.until<=t)rate.delete(k);
+  if(!rate.has(key)&&rate.size>=RATE_LIMIT)throw error("Server busy; retry in a minute",429);
   const record=rate.get(key)||{n:0,until:t+60000};
   if(++record.n>limit)throw error("Too many requests; retry in a minute",429);
   rate.set(key,record);
@@ -75,13 +80,16 @@ export function createApp(){
  });
  app.use(express.json({limit:"32kb"}));
  const asyncRoute=fn=>(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next);
- app.get("/api/health",(_,res)=>res.json({ok:true,app:"ragavan",version:"2.0.0"}));
+ app.get("/api/health",(_,res)=>res.json({ok:true,app:"ragavan",version:"2.1.0"}));
  app.get("/api/session",(req,res)=>res.json({required:!!config.password,authenticated:authorized(req)}));
  app.post("/api/login",(req,res)=>{
   throttle(req,"login",6);
-  const pass=str(object(req.body).password,1024);
+  const pass=object(req.body).password;
+  if(typeof pass!=="string"||!pass.length||pass.length>1024)throw error("Invalid password",401);
+  if(!config.password)return res.json({authenticated:true});
   if(config.password&&!timingSafeEqual(digest(pass),digest(config.password)))throw error("Invalid password",401);
   for(const [k,v] of sessions)if(v.until<=now())sessions.delete(k);
+  if(sessions.size>=SESSION_LIMIT){sessions.delete(sessions.keys().next().value);closeExpiredStreams()}
   const t=randomBytes(32).toString("hex");
   if(req.ragavanRemoteOrigin){
    // Token is delivered only to the configured origin after password login.
@@ -92,7 +100,7 @@ export function createApp(){
   cookie(res,t,12*3600000);res.json({authenticated:true});
  });
  app.post("/api/logout",(req,res)=>{
-  sessions.delete(token(req));
+  sessions.delete(token(req));closeExpiredStreams();
   if(!req.ragavanRemoteOrigin)cookie(res,"",0);
   res.json({ok:true})
  });
@@ -100,6 +108,9 @@ export function createApp(){
   if(!authorized(req))return next(error("Sign in required",401));
   req.isAuthorized=()=>authorized(req);
   if(!["GET","HEAD"].includes(req.method))throttle(req,"write",240);
+  // Managed hosting may suspend the process. Catch up due reminders on the
+  // next authenticated request; the normal timer remains the primary worker.
+  tick();
   next();
  });
  app.get("/api/capabilities",(_,res)=>res.json({sarvamConfigured:!!process.env.SARVAM_API_KEY,haConfigured:haConfigured(),haEntities:haEntities(),llmConfigured:llmConfigured(),speakers:SPEAKERS,timezone:config.timezone}));
@@ -133,10 +144,10 @@ export function createApp(){
   const scratch=structuredClone(db());
   let out=runCommand(text,scratch,lang);
   if(out.ha){
-   try{const ack=await haCallService(out.ha.domain,out.ha.service);out={...out,reply:({ml:"ഹോം അസിസ്റ്റന്റ് അഭ്യർത്ഥന സ്വീകരിച്ചു.",manglish:"Home Assistant request sweekarichu.",en:"Home Assistant accepted the service request."})[lang],ha:ack}}
+   try{throttle(req,"ha",15);const ack=await providerWork(()=>haCallService(out.ha.domain,out.ha.service));out={...out,reply:({ml:"ഹോം അസിസ്റ്റന്റ് അഭ്യർത്ഥന സ്വീകരിച്ചു.",manglish:"Home Assistant request sweekarichu.",en:"Home Assistant accepted the service request."})[lang],ha:ack}}
    catch(e){out={...out,intent:"DEVICE_ERROR",mood:"thinking",expression:"q",reply:({ml:"ഉപകരണ അഭ്യർത്ഥന പരാജയപ്പെട്ടു: ",manglish:"Device request paraajayappettu: ",en:"Device request failed: "})[lang]+(e.status?e.message:"Connection failed"),ha:null}}
   }else if(out.intent==="UNKNOWN"&&db().prefs.llmEnabled&&db().prefs.llmWhere!=="browser"){
-   try{out={...out,reply:await chatCompletion(text,lang,db().prefs.mood),intent:"LLM",mood:"calm",expression:"front"}}
+   try{throttle(req,"llm",20);out={...out,reply:await providerWork(()=>chatCompletion(text,lang,db().prefs.mood)),intent:"LLM",mood:"calm",expression:"front"}}
    catch(e){out={...out,reply:out.reply+" (LLM unavailable: "+(e.status?e.message:"connection failed")+")",intent:"LLM_ERROR"}}
   }
   const messages=transaction(d=>{
@@ -165,8 +176,8 @@ export function createApp(){
  });
  app.get("/api/report",(req,res)=>{const lang=req.query.lang||db().prefs.lang;if(!LANGS.includes(lang))throw error("Invalid language");res.json({text:buildReport(db(),lang)})});
  app.post("/api/report/now",(_,res)=>res.json(recordReport()));
- app.post("/api/tts/sarvam",asyncRoute(async(req,res)=>{throttle(req,"tts",30);const audio=await sarvamTTS(object(req.body));res.type("audio/mpeg").send(audio)}));
- app.post("/api/ha/call-service",asyncRoute(async(req,res)=>{throttle(req,"ha",15);const {domain,service}=object(req.body);const ack=await haCallService(domain,service);transaction(d=>{d.prefs[ack.pref]=ack.value});res.json(ack)}));
+ app.post("/api/tts/sarvam",asyncRoute(async(req,res)=>{throttle(req,"tts",30);const audio=await providerWork(()=>sarvamTTS(object(req.body)));res.type("audio/mpeg").send(audio)}));
+ app.post("/api/ha/call-service",asyncRoute(async(req,res)=>{throttle(req,"ha",15);const {domain,service}=object(req.body);const ack=await providerWork(()=>haCallService(domain,service));transaction(d=>{d.prefs[ack.pref]=ack.value});res.json(ack)}));
  app.get("/api/events/stream",sseHandler);
  app.use("/api",(_,res)=>res.status(404).json({error:"Unknown API route"}));
  const dist=path.join(root,"client","dist");
@@ -175,14 +186,16 @@ export function createApp(){
   if(res.headersSent)return next(e);
   const status=Number.isInteger(e.status)&&e.status>=400&&e.status<=599?e.status:500;
   if(status===500)console.error("Request failed:",e.name);
-  res.status(status).json({error:status===500?"Internal server error":e.message});
+  if(status===429)res.set("Retry-After","60");
+  const message=e.type==="entity.parse.failed"?"Malformed JSON":e.type==="entity.too.large"?"Request body too large":status===500?"Internal server error":e.message;
+  res.status(status).json({error:message});
  });
  return app;
 }
 export function startServer(){
  const app=createApp(),server=app.listen(config.port,config.host,()=>console.log("Ragavan listening on "+config.host+":"+config.port));
  const stop=startScheduler();
- for(const signal of ["SIGINT","SIGTERM"])process.once(signal,()=>{stop();server.close(()=>process.exit(0));setTimeout(()=>process.exit(0),5000).unref()});
+ for(const signal of ["SIGINT","SIGTERM"])process.once(signal,()=>{stop();closeStreams();server.close(()=>process.exit(0));setTimeout(()=>process.exit(0),5000).unref()});
  return server;
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(path.resolve(process.argv[1])).href)startServer();

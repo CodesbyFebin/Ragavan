@@ -19,8 +19,16 @@ def smoke(base):
   page.get_by_role("button",name="Settings").click()
   page.get_by_role("button",name="manager",exact=True).click()
   expect(page.get_by_text("verify Ragavan",exact=True)).to_be_visible()
-  page.get_by_text("verify Ragavan",exact=True).click()
-  expect(page.get_by_text("verify Ragavan",exact=True)).to_have_class("done")
+  page.get_by_label("Search organizer").fill("not found")
+  expect(page.get_by_text("No matching tasks.")).to_be_visible()
+  page.get_by_label("Search organizer").fill("verify")
+  page.get_by_role("button",name="Edit verify Ragavan").click()
+  page.get_by_role("region",name="tasks",exact=True).get_by_placeholder("Add task").fill("verify upgraded Ragavan")
+  page.get_by_role("button",name="Save changes").click()
+  expect(page.get_by_text("verify upgraded Ragavan",exact=True)).to_be_visible()
+  page.get_by_label("Search organizer").fill("")
+  page.get_by_text("verify upgraded Ragavan",exact=True).click()
+  expect(page.get_by_text("verify upgraded Ragavan",exact=True)).to_have_class("done")
   page.get_by_role("button",name="look",exact=True).click()
   page.get_by_role("button",name="heart",exact=True).click()
   page.get_by_role("button",name="crown",exact=True).click()
@@ -34,6 +42,9 @@ def smoke(base):
   page.get_by_label("Message",exact=True).fill("remember browser verified")
   page.get_by_role("button",name="Send",exact=True).click()
   expect(page.get_by_text("browser verified",exact=False).last).to_be_visible(timeout=10000)
+  page.get_by_label("Search conversation").fill("no matches 123")
+  expect(page.get_by_text("No matching messages.")).to_be_visible()
+  page.get_by_label("Search conversation").fill("")
   page.reload()
   expect(page.get_by_text("browser verified",exact=False).last).to_be_visible(timeout=10000)
  
@@ -45,7 +56,8 @@ def smoke(base):
   with page.expect_download() as download:
    page.get_by_role("button",name="Export all data").click()
   assert download.value.suggested_filename=="ragavan-data.json"
-  page.get_by_role("button",name="Close settings").click()
+  page.keyboard.press("Escape")
+  expect(page.get_by_role("dialog",name="Settings")).not_to_be_visible()
   page.get_by_role("button",name="Sign out").click()
   expect(page.get_by_label("Access password")).to_be_visible()
   assert not errors,errors

@@ -134,3 +134,25 @@ button:disabled{opacity:.55;cursor:not-allowed}button:focus-visible,input:focus-
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;scroll-behavior:auto!important;transition:none!important}}
 .logo{margin:0;font-size:29px}.connection{display:flex;align-items:center;gap:5px;margin-top:3px}.summaryBar{display:flex;gap:9px;flex-wrap:wrap;margin-top:17px}.summaryBar button{display:flex;align-items:center;gap:7px;background:#f4f8fa;border:1px solid #dce8ed;padding:10px;border-radius:11px;color:#124e63;font-size:13px}.replay{border:none;background:transparent;color:#0e4d64;display:grid;place-items:center}.itemDate{display:block;color:#516b77;font-size:12px}.spaceTop{margin-top:14px!important}.device{border-top:1px solid #dfe9ed;padding:12px 0}.device strong,.device>span{display:block}.device .row{justify-content:flex-start;margin-top:10px}.authShell{display:block;padding:12px}.authShell .dot{color:#e4572e}.stage{min-height:430px}.headRight .iconBtn{flex:none}.bubble{width:max-content}.msgBody small{flex-wrap:wrap}
 @media(max-width:480px){.logo{font-size:21px}.logo .ml{font-size:17px}.status{font-size:11px;padding:5px 8px}.gear{width:38px;height:38px}.app{padding:12px}.stage{min-height:375px}.blob{width:265px;margin-bottom:35px}.power{padding:8px 11px}.connection{font-size:10px}.moodLabel{left:12px}.power{right:12px}.headRight{gap:5px}.bubble{font-size:14px}}
+
+/* 2.1: organizer, conversation search and high-contrast accessible controls. */
+:root{color-scheme:light;--ink:#173c49;--muted:#496775;--line:#d9e7ec}
+body{background:#f5f8fa;color:var(--ink)}
+.app{background:transparent}
+.stage,.chatPanel,.login{background:white;border-color:var(--line)}
+.chatPanel{border:1px solid var(--line);border-radius:24px;margin-top:16px;padding:14px;min-width:0}
+.chatPanel .chat{border:0;padding:8px 2px;margin:0;border-radius:0;min-height:160px}
+.sectionHead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 11px;flex-wrap:wrap}
+.sectionHead h2{font-size:16px;margin:0;color:#0e4d64}.sectionHead h4{margin:0}
+.searchBox{display:flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:10px;padding:7px 10px;color:var(--muted);min-width:0}
+.searchBox input{background:none;border:0;min-width:0;width:140px;font:inherit;font-size:13px;color:var(--ink)}
+.managerItems{max-height:340px;overflow:auto;margin:0 0 12px}
+.managerItem{display:flex;align-items:center;justify-content:space-between;gap:9px;padding:9px 0;border-top:1px solid var(--line)}
+.managerItem label{flex-direction:row;align-items:center;margin:0;min-width:0;overflow-wrap:anywhere;font-weight:500}
+.managerItem .itemActions{display:flex;gap:4px;flex:none}.managerItem .iconBtn{width:36px}.managerItem .done{color:#536f7c}
+.metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:16px}.metrics div{display:flex;flex-direction:column;background:#f4f8fb;padding:12px;border-radius:12px}.metrics strong{font-size:25px;color:#0e4d64}.metrics span{font-size:12px;color:var(--muted)}
+.overview h4{display:flex;gap:7px;align-items:center}.filterLabel select{max-width:160px}.muted,.moodLabel span,.msgBody small{color:var(--muted)}.stage.black .moodLabel span,.stage.green .moodLabel span{color:#fff}
+.btn,.chip,.tabs button,.summaryBar button{min-height:40px}.grid button.sel{background:#08749a;border-color:#08749a}.composer:focus-within{outline:2px solid #0e7c86}
+.login{box-shadow:0 16px 60px #0e4d6410}.authShell{min-height:100dvh}.msgBody p{white-space:pre-wrap}
+@media(min-width:1000px){.chatPanel{margin:0}.chatPanel .chat{min-height:330px;max-height:330px}}
+@media(max-width:480px){.chatPanel{padding:11px}.searchBox{flex:1}.searchBox input{width:100%}.drawer{max-width:100vw;width:100vw;padding:16px}.stage.black .moodLabel span,.stage.green .moodLabel span{color:#fff}}

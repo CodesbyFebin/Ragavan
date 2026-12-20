@@ -20,6 +20,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npm test
+      - run: npm run audit:prod
       - name: Build static client
         env:
           # project Pages sites are served from /<repo>/
@@ -27,6 +29,7 @@ jobs:
           # optional: point the page at a hosted API (repo variable API_URL)
           VITE_API_URL: ${{ vars.API_URL }}
         run: npm run build
+      - run: npm run check:bundle
       - name: SPA fallback
         run: cp client/dist/index.html client/dist/404.html
       - uses: actions/configure-pages@v5

@@ -21,7 +21,7 @@ export const DEFAULT_LLM_MODEL = LLM_MODELS[0].id;
 let engine: any = null;
 let engineModel = "";
 let pending: Promise<any> | null = null;
-
+let lifecycle=0;
 /** True only when the browser exposes a usable WebGPU adapter. */
 export async function hasWebGPU(): Promise<boolean> {
   const gpu = (navigator as any).gpu;
@@ -38,37 +38,31 @@ export const isLoaded = () => Boolean(engine);
 
 /** Loads (and caches) a model in this tab. Re-loading the same model is a no-op. */
 export async function loadLlm(model: string, onProgress?: (p: LlmProgress) => void): Promise<void> {
+  if (!LLM_MODELS.some(m=>m.id===model)) throw new Error("Unknown model");
   if (engine && engineModel === model) return;
-  if (pending) {
-    await pending.catch(() => undefined);
-    if (engine && engineModel === model) return;
-  }
+  if (pending) throw new Error("A model load is already in progress");
   unloadLlm();
-  if (!(await hasWebGPU())) {
-    throw new Error("This browser has no WebGPU, so WebLLM cannot run. Use Chrome or Edge 113+, or Safari 26+ on macOS.");
-  }
-  // Dynamic import keeps ~5 MB of runtime out of the first page load.
-  const webllm: any = await import("@mlc-ai/web-llm");
-  pending = webllm.CreateMLCEngine(model, {
-    initProgressCallback: (r: { text?: string; progress?: number }) =>
-      onProgress?.({ text: r?.text || "Loading model…", progress: typeof r?.progress === "number" ? r.progress : 0 }),
-  });
-  try {
-    engine = await pending;
-    engineModel = model;
-  } finally {
-    pending = null;
-  }
+  const epoch=lifecycle;
+  // Reserve the load before the first await: concurrent clicks cannot
+  // allocate multiple WebGPU engines or publish an engine after logout.
+  const load=(async()=>{
+    if (!(await hasWebGPU())) throw new Error("This browser has no WebGPU, so WebLLM cannot run.");
+    const webllm=await import("@mlc-ai/web-llm");
+    if(epoch!==lifecycle)throw new Error("Model load cancelled");
+    const created=await webllm.CreateMLCEngine(model,{
+      initProgressCallback:r=>{if(epoch===lifecycle)onProgress?.({text:r.text||"Loading model…",progress:r.progress||0})}
+    });
+    if(epoch!==lifecycle){await created.unload();throw new Error("Model load cancelled")}
+    engine=created;engineModel=model;
+  })();
+  pending=load;
+  try{await load}finally{if(pending===load)pending=null}
 }
 
 export function unloadLlm(): void {
-  try {
-    engine?.unload?.();
-  } catch {
-    /* already gone */
-  }
-  engine = null;
-  engineModel = "";
+  lifecycle++;
+  const old=engine;engine=null;engineModel="";
+  try{void Promise.resolve(old?.unload?.()).catch(()=>{})}catch{/* already gone */}
 }
 
 const SYSTEM = (lang: string, mood: string) =>
@@ -84,18 +78,18 @@ export async function browserChat(
   mood: string,
   signal?: AbortSignal
 ): Promise<string> {
-  if (!engine) throw new Error("The local model is not loaded yet — open Settings → engine and press Load model.");
+  const current=engine;if (!current) throw new Error("The local model is not loaded yet — open Settings → engine and press Load model.");
   if (signal?.aborted) throw new Error("Cancelled");
   const interrupt = () => {
     try {
-      engine?.interruptGenerate?.();
+      current?.interruptGenerate?.();
     } catch {
       /* engine already idle */
     }
   };
   signal?.addEventListener("abort", interrupt, { once: true });
   try {
-    const res = await engine.chat.completions.create({
+    const res = await current.chat.completions.create({
       messages: [
         { role: "system", content: SYSTEM(lang, mood) },
         { role: "user", content: text },
