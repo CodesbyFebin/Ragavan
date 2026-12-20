@@ -1,7 +1,7 @@
 # Ragavan · രാഘവൻ
 <img width="2240" height="1120" alt="readme-banner" src="https://github.com/user-attachments/assets/f92d797d-c1da-4e9c-8231-6a0a5dc51cc6" />
 
-**Ragavan 2.1 · Malayalam-first mood-aware personal voice companion.** Ragavan combines a hand-authored animated character with a persistent personal organizer and a deterministic multilingual command engine. Real optional server-side voice, LLM and home automation adapters have clear configuration and failure states.
+**Ragavan 2.2 · Malayalam-first mood-aware personal voice companion.** Ragavan combines a hand-authored animated character with a persistent personal organizer and a deterministic multilingual command engine. Real optional server-side voice, LLM and home automation adapters have clear configuration and failure states.
 <img width="576" height="1024" alt="ragavan-app" src="https://github.com/user-attachments/assets/68c40f1e-dc58-4728-bd87-ccdb531821b7" />
 
 ## Run locally
@@ -29,8 +29,8 @@ Open http://localhost:8787. Set a strong unique `RAGAVAN_PASSWORD` before exposi
 - **Mood studio:** eight manual inputs (energy, comfort, social, light, temperature, joy, focus, calm); deterministic ordered rules, explanatory history and 11 manual moods. Character state is not a mental health assessment or camera-based emotion detector.
 - **Chat and command engine:** Malayalam, Manglish and English. Try `സമയം എത്രയാ`, `samayam`, `time`, `tasks`, `add task finish notes`, `remember my appointment is Friday`, `my notes`, `remind me call Amma` (one hour), `remind me in 10 minutes to call Amma`, `report`, `joke`, `power up`. The engine is rule-based; an optional LLM handles unrecognized messages only.
 - **Manager:** search, create, edit, complete and delete tasks, reminders, dated events and notes; reminders/events accept local date and time, stored as UTC. Reports use configured timezone (default Asia/Kolkata).
-- **Realtime:** authenticated SSE pushes persisted reminders and hourly reports; reconnect reloads records. No browser notification or speech while browser is closed.
-- **Voice:** browser speech synthesis and recognition, opt-in wake phrase, optional Sarvam Bulbul v3 text-to-speech, bounded in-memory audio cache and stop playback. A browser may use network-backed recognition/synthesis, and microphone permission is required.
+- **Realtime:** authenticated SSE pushes persisted reminders and hourly reports; reconnect reloads records. Opt-in Web Push can deliver generic background reminder notifications when the backend and browser push service are available.
+- **Voice:** browser speech synthesis and recognition, opt-in wake phrase, optional Sarvam Bulbul v3 text-to-speech and Saaras v4 speech-to-text with editable transcripts, bounded in-memory audio cache and stop playback. A browser may use network-backed recognition/synthesis, and microphone permission is required.
 - **Data control:** local JSON persistence, user-visible errors for failed mutations, voice transcript log opt-in, authenticated export and selective deletion.
 - **Optional smart home:** explicit commands `lights on`, `lights off`, `fan on`, `music off` or Home settings. Calls only configured entity IDs and allowlisted services. Service acknowledgement is not physical state verification.
 
@@ -40,8 +40,8 @@ Configure `.env` **server-side only**; never commit credentials.
 
 | Provider | Environment | Status |
 |---|---|---|
-| Sarvam | `SARVAM_API_KEY` | Real REST adapter; select Sarvam or Auto, test Malayalam. A live playback test in the app is required to verify the configured key. |
-| LLM | Full `LLM_URL`, `LLM_MODEL`, optionally `LLM_API_KEY` | OpenAI-compatible chat-completions request; explicitly enable in Engine. Only unmatched text, language and character mood are transmitted. No tools or persistence claims. |
+| Sarvam | `SARVAM_API_KEY` | Real TTS/STT and optional Sarvam Chat V2; verify individually in Settings. |
+| LLM | Full `LLM_URL`, `LLM_MODEL`, optionally `LLM_API_KEY` | Custom OpenAI-compatible chat-completions request or Sarvam Chat V2 using the existing Sarvam key; explicitly enable in Engine. Only unmatched text, language and character mood are transmitted. No tools or persistence claims. |
 | Home Assistant | `HA_URL`, `HA_TOKEN` and one or more `HA_LIGHT_ENTITY`, `HA_FAN_ENTITY`, `HA_MEDIA_ENTITY` | Real scoped service adapter. No physical device or account was connected in validation. |
 
 Wake recognition requires a compatible browser and HTTPS or localhost. Automatic speech is off by default. Speak a particular response with its speaker button, or switch on automatic speech. Browser speech support and Malayalam voices vary by OS.
@@ -56,7 +56,7 @@ React/Vite app ── same-origin REST ── Express API
      └── authenticated fetch SSE ◄─ reminder/hourly scheduler
 ```
 
-See the [2.1 audit and release notes](docs/UPGRADE-2.1.md), [API](docs/API.md), [audit](docs/AUDIT.md), [deployment](docs/DEPLOYMENT.md), [verification](docs/VERIFICATION.md).
+See the [2.2 production-readiness notes](docs/UPGRADE-2.2.md) and [2.1 audit and release notes](docs/UPGRADE-2.1.md), [API](docs/API.md), [audit](docs/AUDIT.md), [deployment](docs/DEPLOYMENT.md), [verification](docs/VERIFICATION.md).
 
 ## Tests
 
@@ -68,7 +68,7 @@ npm run audit:prod       # production dependency vulnerability check
 
 CI runs the build and tests on Node 22 and 24. The project is a **single-user, single-server** release candidate, not a multi-tenant hosted SaaS. The JSON storage is not suitable for replicas/concurrent server processes. See deployment notes for backup/restore, HTTPS and scaling limitations.
 
-Optional browser smoke test (after building): install Python Playwright and its Chromium browser, then run `python tests/browser_smoke.py`. Set `RAGAVAN_CHROMIUM_PATH` to an existing Chromium executable if needed. The test starts an isolated local server and does not use production credentials or data.
+Optional browser smoke test (after building): install Python Playwright and its Chromium browser, then run `python tests/browser_smoke.py` and `python tests/browser_accessibility.py`. Set `RAGAVAN_CHROMIUM_PATH` to an existing Chromium executable if needed. The test starts an isolated local server and does not use production credentials or data.
 
 ## GitHub Pages + HTTPS backend
 

@@ -38,7 +38,7 @@ function responseError(res:Response,path:string,epoch=generation){
 }
 function request(path:string,opts:RequestInit={}){
  const headers=new Headers(opts.headers);
- if(opts.body!==undefined)headers.set("Content-Type","application/json");
+ if(opts.body!==undefined&&!headers.has("Content-Type"))headers.set("Content-Type","application/json");
  if(remote()&&bearer)headers.set("Authorization","Bearer "+bearer);
  return fetch(url(path),{...opts,signal:opts.signal?AbortSignal.any([opts.signal,sessionAbort.signal]):sessionAbort.signal,headers,credentials:remote()?"omit":"same-origin",redirect:remote()?"error":"follow",cache:"no-store"});
 }
@@ -72,6 +72,14 @@ export const api={
  },
  async logout(){try{return await req("/api/logout",json("POST"))}finally{resetSession()}},
  health:()=>req("/api/capabilities"),
+ pushKey:()=>req<{publicKey:string}>("/api/push/key"),
+ pushSubscribe:(subscription:PushSubscriptionJSON)=>req("/api/push/subscribe",json("POST",subscription)),
+ pushUnsubscribe:(endpoint:string)=>req("/api/push/unsubscribe",json("POST",{endpoint})),
+ pushStatus:(endpoint:string)=>req<{subscribed:boolean}>("/api/push/status",json("POST",{endpoint})),
+ pushTest:(endpoint:string)=>req("/api/push/test",json("POST",{endpoint})),
+ transcribe:(audio:Blob,lang:string,signal?:AbortSignal)=>req<{transcript:string;language:string;model:string;elapsedMs:number}>("/api/stt/sarvam?lang="+encodeURIComponent(lang),{method:"POST",headers:{"Content-Type":audio.type},body:audio,signal:signal?AbortSignal.any([signal,AbortSignal.timeout(35000)]):AbortSignal.timeout(35000)}),
+ speechTest:()=>req<{transcript:string;expected:string;model:string;match:boolean;elapsedMs:number;source:string}>("/api/stt/test",{...json("POST"),signal:AbortSignal.timeout(60000)}),
+ aiTest:()=>req<{provider:string;model:string;reply:string;elapsedMs:number}>("/api/ai/test",json("POST")),
  prefs:()=>req("/api/prefs"),
  savePrefs:(p:any)=>req("/api/prefs",json("PUT",p)),
  list:(name:string)=>req("/api/"+name),

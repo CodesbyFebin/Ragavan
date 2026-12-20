@@ -7,10 +7,12 @@ import express from "express";
 import {db,transaction,id,COLLECTIONS} from "./db.js";
 import {runCommand} from "./parser.js";
 import {buildReport} from "./report.js";
-import {sarvamTTS,SPEAKERS} from "./sarvam.js";
+import {sarvamTTS,sarvamSTT,speechRoundTrip,STT_MAX_BYTES,SPEAKERS} from "./sarvam.js";
 import {sseHandler,startScheduler,recordReport,broadcast,tick,closeExpiredStreams,closeStreams} from "./scheduler.js";
 import {haConfigured,haEntities,haCallService} from "./ha.js";
-import {llmConfigured,chatCompletion} from "./llm.js";
+import {llmConfigured,llmInfo,chatCompletion} from "./llm.js";
+import {pushPublicKey,subscribePush,unsubscribePush,pushStatus,testPush} from "./push.js";
+import {validCronToken} from "./cron-auth.js";
 import {computeMood} from "./mood.js";
 import {error,object,str,prefsPatch,itemPatch,LANGS} from "./validation.js";
 
@@ -75,12 +77,12 @@ export function createApp(){
   // Mitigate public DNS rebinding in passwordless local mode.
   // Local dev proxy forwards the localhost host; configured production uses auth.
   if(!config.password&&!/^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(req.get("host")||""))return next(error("Local host required",403));
-  if(!["GET","HEAD","OPTIONS"].includes(req.method)&&!req.is("application/json"))return next(error("JSON content type required",415));
+  if(!["GET","HEAD","OPTIONS"].includes(req.method)&&!req.is("application/json")&&!(req.path==="/stt/sarvam"&&req.method==="POST"&&req.is("audio/*")))return next(error("JSON content type required",415));
   next();
  });
  app.use(express.json({limit:"32kb"}));
  const asyncRoute=fn=>(req,res,next)=>Promise.resolve(fn(req,res,next)).catch(next);
- app.get("/api/health",(_,res)=>res.json({ok:true,app:"ragavan",version:"2.1.0"}));
+ app.get("/api/health",(_,res)=>res.json({ok:true,app:"ragavan",version:"2.2.0"}));
  app.get("/api/session",(req,res)=>res.json({required:!!config.password,authenticated:authorized(req)}));
  app.post("/api/login",(req,res)=>{
   throttle(req,"login",6);
@@ -104,6 +106,14 @@ export function createApp(){
   if(!req.ragavanRemoteOrigin)cookie(res,"",0);
   res.json({ok:true})
  });
+ // Host cron authenticates only to this narrow action. It cannot establish a
+ // user session, read records, or use the Pages bearer token.
+ app.post("/api/cron/tick",asyncRoute(async(req,res)=>{
+  throttle(req,"cron",12);
+  if(req.get("origin")||!validCronToken(req.get("authorization")))throw error("Scheduler authorization required",401);
+  const result=await tick();if(result===false)throw error("Reminder worker failed",503);
+  res.json({ok:true});
+ }));
  app.use("/api",(req,res,next)=>{
   if(!authorized(req))return next(error("Sign in required",401));
   req.isAuthorized=()=>authorized(req);
@@ -113,7 +123,7 @@ export function createApp(){
   tick();
   next();
  });
- app.get("/api/capabilities",(_,res)=>res.json({sarvamConfigured:!!process.env.SARVAM_API_KEY,haConfigured:haConfigured(),haEntities:haEntities(),llmConfigured:llmConfigured(),speakers:SPEAKERS,timezone:config.timezone}));
+ app.get("/api/capabilities",(_,res)=>res.json({sarvamConfigured:!!process.env.SARVAM_API_KEY,haConfigured:haConfigured(),haEntities:haEntities(),llmConfigured:llmConfigured(),llm:llmInfo(),sttConfigured:!!process.env.SARVAM_API_KEY,pushSupported:true,speakers:SPEAKERS,timezone:config.timezone}));
  app.get("/api/prefs",(_,res)=>res.json(db().prefs));
  app.put("/api/prefs",(req,res)=>{const patch=prefsPatch(req.body);res.json(transaction(d=>{Object.assign(d.prefs,patch);return d.prefs}))});
  app.post("/api/mood/apply",(req,res)=>{
@@ -132,7 +142,7 @@ export function createApp(){
   });
   app.patch("/api/"+name+"/:id",(req,res)=>{
    const patch=itemPatch(name,req.body);
-   res.json(transaction(d=>{const item=d[name].find(i=>i.id===req.params.id);if(!item)throw error("Not found",404);Object.assign(item,patch);if(name==="reminders"&&Object.hasOwn(patch,"at"))item.fired=false;return item}));
+   res.json(transaction(d=>{const item=d[name].find(i=>i.id===req.params.id);if(!item)throw error("Not found",404);Object.assign(item,patch);if(name==="reminders"&&Object.hasOwn(patch,"at")){item.fired=false;delete item.firedAt;}return item}));
   });
   app.delete("/api/"+name+"/:id",(req,res)=>{transaction(d=>{const i=d[name].findIndex(x=>x.id===req.params.id);if(i<0)throw error("Not found",404);d[name].splice(i,1)});res.json({ok:true})});
   app.delete("/api/"+name,(_,res)=>{transaction(d=>{d[name]=[]});res.json({ok:true})});
@@ -176,6 +186,16 @@ export function createApp(){
  });
  app.get("/api/report",(req,res)=>{const lang=req.query.lang||db().prefs.lang;if(!LANGS.includes(lang))throw error("Invalid language");res.json({text:buildReport(db(),lang)})});
  app.post("/api/report/now",(_,res)=>res.json(recordReport()));
+ app.get("/api/push/key",(_,res)=>res.json({publicKey:pushPublicKey()}));
+ app.post("/api/push/subscribe",(req,res)=>{throttle(req,"push",10);res.json(subscribePush(object(req.body)))});
+ app.post("/api/push/unsubscribe",(req,res)=>res.json(unsubscribePush(object(req.body).endpoint)));
+ app.post("/api/push/status",(req,res)=>res.json(pushStatus(object(req.body).endpoint)));
+ app.post("/api/push/test",asyncRoute(async(req,res)=>{throttle(req,"push",10);res.json(await providerWork(()=>testPush(object(req.body).endpoint)))}));
+ app.post("/api/stt/sarvam",express.raw({type:"audio/*",limit:STT_MAX_BYTES,inflate:false}),asyncRoute(async(req,res)=>{
+  throttle(req,"stt",15);res.json(await providerWork(()=>sarvamSTT(req.body,req.get("content-type"),req.query.lang)));
+ }));
+ app.post("/api/stt/test",asyncRoute(async(req,res)=>{throttle(req,"stt",15);res.json(await providerWork(speechRoundTrip))}));
+ app.post("/api/ai/test",asyncRoute(async(req,res)=>{throttle(req,"llm",20);const start=Date.now();const reply=await providerWork(()=>chatCompletion("മഴവില്ലിൽ ഏഴ് നിറങ്ങൾ ഉണ്ടാകുന്നത് എന്തുകൊണ്ട്? ഒരു ചെറിയ മലയാളം വാചകത്തിൽ വിശദീകരിക്കുക.","ml","calm"));res.json({...llmInfo(),reply,elapsedMs:Date.now()-start})}));
  app.post("/api/tts/sarvam",asyncRoute(async(req,res)=>{throttle(req,"tts",30);const audio=await providerWork(()=>sarvamTTS(object(req.body)));res.type("audio/mpeg").send(audio)}));
  app.post("/api/ha/call-service",asyncRoute(async(req,res)=>{throttle(req,"ha",15);const {domain,service}=object(req.body);const ack=await providerWork(()=>haCallService(domain,service));transaction(d=>{d.prefs[ack.pref]=ack.value});res.json(ack)}));
  app.get("/api/events/stream",sseHandler);

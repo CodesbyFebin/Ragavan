@@ -14,16 +14,16 @@ Copy .env.example to .env, set a strong RAGAVAN_PASSWORD. Run `docker compose up
 
 ## Backup and restore
 
-Stop the service before backing up DATA_DIR/db.json; store backups encrypted with restricted access because they contain user messages and notes. Never share them publicly. Restore only a trusted backup while the server is stopped and keep the directory accessible to its runtime user. Malformed or unreadable JSON causes startup failure rather than silent loss. The app merges older v1 preferences with v2 defaults; backup first. Test restoration.
+Stop the service before backing up DATA_DIR/db.json and, if established, DATA_DIR/push-private.json (includes private VAPID keys and device subscriptions); store backups encrypted with restricted access because they contain user messages and notes. Never share them publicly. Restore only a trusted backup while the server is stopped and keep the directory accessible to its runtime user. Malformed or unreadable JSON causes startup failure rather than silent loss. The app merges older v1 preferences with v2 defaults; backup first. Test restoration.
 
 ## Limits
 
 - Single user; one server process. No multi-user identity, replicas, shared-store locks or horizontal scale. Use PostgreSQL/SQLite plus migration and multi-user auth before those needs.
 - Sessions and rate limiter are memory-only and reset at restart; sessions and live connection counts are bounded, logout actively revokes streams, and sessions are rechecked during heartbeats. Reverse proxy should provide ingress rate limiting and TLS.
-- Reports are persisted; SSE is not a durable delivery queue and does not deliver voice with the browser closed. Missed due reminders are picked up at the next scheduler tick or authenticated API request; hourly reports do not backfill downtime.
+- Reports are persisted; SSE does not deliver voice with the browser closed. Opt-in Web Push for reminders persists device subscriptions and acceptance ledger separately. The managed Node process must stay awake for timely notifications. Missed due reminders are picked up at the next scheduler tick or authenticated API request; hourly reports do not backfill downtime.
 - Browser wake-word is not offline hotword DSP and can stop due to browser permissions/lifecycle. Voice support varies by device. No voice biometrics or automatic human emotion recognition.
 - LLM use is opt-in, no background training, no fabricated answers about provider presence. Home Assistant service replies acknowledge the request, not observed state.
-- A previous 2.0 deployment on Hostinger was verified for HTTPS, authentication, Pages CORS, persistence and UI-level Malayalam Sarvam playback. A new release requires deployment-specific re-verification; no live hardware test is claimed.
+- The previous 2.1 deployment on Hostinger was verified for HTTPS, authentication, Pages CORS, persistence and UI-level Malayalam Sarvam playback. A new release requires deployment-specific re-verification; no live hardware test is claimed.
 
 Provider documentation: https://docs.sarvam.ai/api/api-guides-tutorials/text-to-speech/rest-api ; https://developers.home-assistant.io/docs/api/rest/ ; configured OpenAI-compatible LLM must implement /v1/chat/completions response contract.
 

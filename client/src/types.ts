@@ -9,7 +9,7 @@ export interface Msg {id:string;role:"user"|"ragavan"|"system";text:string;inten
 export interface Item {id:string;title:string;done?:boolean;at?:string;createdAt?:string;fired?:boolean}
 export interface MoodEntry {id:string;mood:string;expression:string;reason:string;at:string}
 export interface Log {id:string;heard:string;intent:string;at:string}
-export interface Capabilities {sarvamConfigured:boolean;haConfigured:boolean;haEntities:Record<string,boolean>;llmConfigured:boolean;speakers:string[];timezone:string}
+export interface Capabilities {sarvamConfigured:boolean;sttConfigured?:boolean;pushSupported?:boolean;llm?:{provider:string;model:string}|null;haConfigured:boolean;haEntities:Record<string,boolean>;llmConfigured:boolean;speakers:string[];timezone:string}
 export const EXPRESSIONS=["front","happy","star","heart","wink","shades","q","shock","angry","sad","sleep","sweat","side","back","arms","monster"];
 export const ACCESSORIES=["none","crown","party","fedora","hardhat","hood","cat","shades","sweatband"];
 export const SPEAKERS=["neha","pooja","ishita","kavya","shubh","rahul","mani"];
