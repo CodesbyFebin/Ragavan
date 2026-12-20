@@ -1,6 +1,8 @@
 # Ragavan · രാഘവൻ
+<img width="2240" height="1120" alt="readme-banner" src="https://github.com/user-attachments/assets/f92d797d-c1da-4e9c-8231-6a0a5dc51cc6" />
 
 **Malayalam-first mood-aware personal voice companion.** Ragavan combines a hand-authored animated character with a persistent personal organizer and a deterministic multilingual command engine. Real optional server-side voice, LLM and home automation adapters have clear configuration and failure states.
+<img width="576" height="1024" alt="ragavan-app" src="https://github.com/user-attachments/assets/68c40f1e-dc58-4728-bd87-ccdb531821b7" />
 
 ## Run locally
 
