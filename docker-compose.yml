@@ -1,0 +1,12 @@
+services:
+  ragavan:
+    build: .
+    ports:
+      - "8787:8787"
+    env_file:
+      - .env
+    volumes:
+      - ragavan-data:/app/server/data
+    restart: unless-stopped
+volumes:
+  ragavan-data:

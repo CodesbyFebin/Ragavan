@@ -1,0 +1,29 @@
+// Sarvam Bulbul TTS proxy. Key stays on the server (.env), browser never sees it.
+const MOOD_PACE = { excited: 1.12, happy: 1.04, love: 0.96, calm: 0.95, thinking: 0.95, sad: 0.88, sleepy: 0.82, angry: 1.05, surprised: 1.08, listening: 1.0, speaking: 1.02 };
+export const SPEAKERS = ["neha", "pooja", "ishita", "kavya", "shubh", "rahul", "mani"];
+
+export async function sarvamTTS({ text, speaker = "neha", mood = "happy", lang = "ml-IN" }) {
+  const key = process.env.SARVAM_API_KEY;
+  if (!key) { const e = new Error("SARVAM_API_KEY not set on server"); e.status = 501; throw e; }
+  const res = await fetch("https://api.sarvam.ai/text-to-speech", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "api-subscription-key": key },
+    body: JSON.stringify({
+      text: String(text).slice(0, 1500),
+      target_language_code: lang,
+      speaker: SPEAKERS.includes(speaker) ? speaker : "neha",
+      model: process.env.SARVAM_MODEL || "bulbul:v3",
+      pace: MOOD_PACE[mood] ?? 1.0,
+      output_audio_codec: "mp3"
+    })
+  });
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    const e = new Error(`Sarvam voice failed: ${res.status}${body ? " — " + body.slice(0, 160) : ""}`);
+    e.status = res.status; throw e;
+  }
+  const json = await res.json();
+  const b64 = json.audios?.[0];
+  if (!b64) { const e = new Error("Sarvam returned no audio"); e.status = 502; throw e; }
+  return Buffer.from(b64, "base64");
+}
