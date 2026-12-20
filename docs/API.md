@@ -1,6 +1,6 @@
 # API contract
 
-All JSON mutations use `Content-Type: application/json`. Same-origin requests only; no permissive CORS. Network/production requires a password. Sessions are 12-hour opaque server-side tokens in HttpOnly SameSite=Strict cookies.
+All JSON mutations use `Content-Type: application/json`. Same-origin requests only; no permissive CORS. Network/production requires a password. Sessions are 12-hour opaque server-side tokens in HttpOnly SameSite=Strict cookies for first-party use, or memory-only bearer tokens for an explicitly configured APP_ORIGIN. Remote GET/mutations/SSE require Authorization: Bearer <token>; remote login returns that token, and remote cookies never authenticate.
 
 | Method | Endpoint | Behavior |
 |---|---|---|
@@ -15,6 +15,7 @@ All JSON mutations use `Content-Type: application/json`. Same-origin requests on
 | PATCH/DELETE | /api/{managerCollection}/{id} | Modify/delete validated item; IDs immutable |
 | GET/DELETE | /api/messages, /api/moodHistory, /api/voiceLog | List or clear records |
 | DELETE | /api/{collection}/{id} or /api/{collection} | Delete single/across approved records |
+| POST | /api/browser-reply | Replace a recent matching UNKNOWN response in explicitly enabled browser-model mode |
 | POST | /api/command | `{text,lang}`; persisted user and assistant messages, intent, expression, mood, optional record |
 | GET | /api/report | Generate summary, optional lang query |
 | POST | /api/report/now | Persist and push report |

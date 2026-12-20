@@ -35,3 +35,9 @@ jobs:
       - run: python -m pip install playwright==1.62.0
       - run: python -m playwright install --with-deps chromium
       - run: python tests/browser_smoke.py
+      - name: Build Pages client without a configured backend
+        env:
+          VITE_BASE: /Ragavan/
+          VITE_API_URL: ''
+        run: npm run build
+      - run: python tests/browser_online.py

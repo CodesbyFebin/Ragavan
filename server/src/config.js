@@ -12,8 +12,16 @@ export const config={
   timezone:process.env.TZ||"Asia/Kolkata"
 };
 export function assertConfig(){
-  if(!config.password && (!["127.0.0.1","::1","localhost"].includes(config.host)||process.env.NODE_ENV==="production"))
+  if(!config.password && (config.origin||!["127.0.0.1","::1","localhost"].includes(config.host)||process.env.NODE_ENV==="production"))
     throw new Error("RAGAVAN_PASSWORD is required for production or network access.");
   if(config.password && config.password.length<16) throw new Error("RAGAVAN_PASSWORD must contain at least 16 characters.");
+  if(config.origin){
+    let url;
+    try{url=new URL(config.origin)}catch{throw new Error("APP_ORIGIN must be an exact HTTPS origin");}
+    const local=["localhost","127.0.0.1","[::1]"].includes(url.hostname);
+    if(config.origin!==url.origin||url.username||url.password||
+       (url.protocol!=="https:"&&!(url.protocol==="http:"&&local)))
+      throw new Error("APP_ORIGIN must be an exact HTTPS origin (HTTP loopback allowed for local tests)");
+  }
   new Intl.DateTimeFormat("en",{timeZone:config.timezone});
 }

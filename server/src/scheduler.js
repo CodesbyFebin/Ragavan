@@ -1,15 +1,15 @@
 import {db,transaction,id} from "./db.js";
 import {buildReport} from "./report.js";
-const clients=new Set();
+const clients=new Map();
 export function sseHandler(req,res){
  res.writeHead(200,{"Content-Type":"text/event-stream","Cache-Control":"no-cache, no-transform","Connection":"keep-alive","X-Accel-Buffering":"no"});
  res.write("event: hello\ndata: {}\n\n");
- clients.add(res);
+ clients.set(res,req.isAuthorized);
  const heartbeat=setInterval(()=>{if(res.writableEnded)return;if(!req.isAuthorized()){res.end();return}res.write(": heartbeat\n\n")},15000);
  res.on("close",()=>{clearInterval(heartbeat);clients.delete(res)});
 }
 export function broadcast(event,data){
- for(const res of clients) if(!res.writableEnded){if(res.writableLength>65536){res.end();continue}res.write("event: "+event+"\ndata: "+JSON.stringify(data)+"\n\n")}
+ for(const [res,isAuthorized] of clients) if(!res.writableEnded){if(!isAuthorized()){res.end();continue}if(res.writableLength>65536){res.end();continue}res.write("event: "+event+"\ndata: "+JSON.stringify(data)+"\n\n")}
 }
 export function recordReport(){
  const msg=transaction(d=>{const m={id:id(),role:"ragavan",text:buildReport(d,d.prefs.lang),intent:"REPORT",at:new Date().toISOString()};d.messages.push(m);return m});

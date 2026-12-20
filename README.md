@@ -70,22 +70,33 @@ CI runs the build and tests on Node 22 and 24. The project is a **single-user, s
 
 Optional browser smoke test (after building): install Python Playwright and its Chromium browser, then run `python tests/browser_smoke.py`. Set `RAGAVAN_CHROMIUM_PATH` to an existing Chromium executable if needed. The test starts an isolated local server and does not use production credentials or data.
 
-## GitHub Pages (interface only)
+## GitHub Pages + HTTPS backend
 
-`.github/workflows/pages.yml` publishes the built client to
-`https://<owner>.github.io/Ragavan/` on every push to `main`.
+[Open the Ragavan Pages frontend](https://codesbyfebin.github.io/Ragavan/).
+Pages hosts the static client, **not** the Node API. Run the current backend on
+an HTTPS host, or use a temporary Cloudflare tunnel to your running Mac server.
+Set the backend's environment server-side:
 
-GitHub Pages is static hosting, so it cannot run the Express API: the published
-page loads the interface and then reports that it cannot reach the server. To make
-it a working app, host `server/` anywhere Node runs (a small VPS, Render, Railway,
-Fly.io) and add a repository variable named `API_URL` holding that server's public
-HTTPS URL (Settings → Secrets and variables → Actions → Variables). The workflow
-bakes it in as `VITE_API_URL`, and the server must list the Pages origin:
-
-```bash
-APP_ORIGIN=https://<owner>.github.io   # enables CORS + SameSite=None session cookie
-RAGAVAN_PASSWORD=<16+ characters>
+```dotenv
+APP_ORIGIN=https://codesbyfebin.github.io
+COOKIE_SECURE=true
+RAGAVAN_PASSWORD=<your unique password, at least 16 characters>
 ```
+
+Keep your existing SARVAM_API_KEY in the backend environment. Never put it or the
+password in repository variables, frontend builds, or URLs.
+
+Open the Pages frontend, enter your backend's HTTPS origin (without a path),
+choose **Connect backend**, then sign in. The endpoint is remembered for the
+browser tab; the authentication token lives only in memory. Reloading the Pages
+client requires signing in again. The backend can accept first-party local
+HttpOnly cookie sessions and allowlisted cross-origin bearer sessions; Pages does
+not depend on third-party cookies. SSE uses authenticated fetch streaming.
+
+For a permanent backend, optionally set the GitHub repository Actions variable
+`API_URL` to its HTTPS origin. The next Pages build preconfigures that URL.
+A rotating tunnel can be entered at runtime, without a repository redeploy.
+See [online deployment](docs/ONLINE.md) for setup, verification and limits.
 
 ## Local language model (WebLLM)
 

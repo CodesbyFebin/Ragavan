@@ -20,11 +20,19 @@ export function createApp(){
  const sessions=new Map(),rate=new Map();
  const now=()=>Date.now();
  const digest=s=>createHash("sha256").update(s).digest();
- const token=req=>req.headers.cookie?.split(";").map(x=>x.trim()).find(x=>x.startsWith("ragavan_session="))?.slice(16);
- const authorized=req=>!config.password||Boolean(sessions.get(token(req))>now());
- // A separately hosted SPA (GitHub Pages) needs SameSite=None cookies, which require HTTPS.
- const crossSite=Boolean(config.origin);
- const cookie=(res,t,maxAge)=>res.cookie("ragavan_session",t,{httpOnly:true,sameSite:crossSite?"none":"strict",secure:config.secure||crossSite,path:"/",maxAge});
+ // A first-party session stays HttpOnly. The allowlisted remote frontend gets
+ // a separate, expiring bearer session, so blocked third-party cookies do not
+ // break GitHub Pages. A cookie must never authenticate a cross-origin call.
+ const token=req=>{
+  if(req.ragavanRemoteOrigin)return req.get("authorization")?.match(/^Bearer ([a-f0-9]{64})$/i)?.[1];
+  return req.headers.cookie?.split(";").map(x=>x.trim()).find(x=>x.startsWith("ragavan_session="))?.slice(16);
+ };
+ const authorized=req=>{
+  if(!config.password)return !req.ragavanRemoteOrigin;
+  const session=sessions.get(token(req));
+  return Boolean(session&&session.until>now()&&session.mode===(req.ragavanRemoteOrigin?"bearer":"cookie"));
+ };
+ const cookie=(res,t,maxAge)=>res.cookie("ragavan_session",t,{httpOnly:true,sameSite:"strict",secure:config.secure,path:"/",maxAge});
  function throttle(req,kind,limit){
   const key=kind+":"+req.ip;const t=now();
   for(const [k,v] of rate)if(v.until<=t)rate.delete(k);
@@ -40,14 +48,25 @@ export function createApp(){
  });
  app.use("/api",(req,res,next)=>{
   res.set("Cache-Control","no-store");
-  // Browser cross-origin writes are denied, even in unauthenticated loopback mode.
-  const origin=req.headers.origin;
-  if(origin&&config.origin&&origin===config.origin){
-   res.set({"Access-Control-Allow-Origin":origin,"Access-Control-Allow-Credentials":"true","Vary":"Origin",
-    "Access-Control-Allow-Methods":"GET,POST,PUT,PATCH,DELETE,OPTIONS","Access-Control-Allow-Headers":"Content-Type"});
+  // Exact allowlist, not a wildcard. Fetch Metadata filters untrusted origins
+  // but MUST NOT reject an explicitly allowed cross-site frontend.
+  const origin=req.get("origin");
+  const host=req.get("host");
+  const sameOrigin=origin&&(origin===req.protocol+"://"+host||
+    (config.secure&&origin==="https://"+host));
+  const allowedOrigin=Boolean(origin&&config.origin&&origin===config.origin&&!sameOrigin);
+  req.ragavanRemoteOrigin=allowedOrigin;
+  res.vary("Origin");
+  if(origin&&!sameOrigin&&!allowedOrigin)return next(error("Cross-origin request denied",403));
+  if(req.get("sec-fetch-site")==="cross-site"&&!allowedOrigin)
+    return next(error("Cross-site request denied",403));
+  if(allowedOrigin){
+   res.set({"Access-Control-Allow-Origin":origin,
+    "Access-Control-Allow-Methods":"GET,POST,PUT,PATCH,DELETE,OPTIONS",
+    "Access-Control-Allow-Headers":"Content-Type, Authorization",
+    "Access-Control-Max-Age":"600"});
    if(req.method==="OPTIONS")return res.status(204).end();
-  } else if(origin&&origin!==(config.origin||req.protocol+"://"+req.get("host")))return next(error("Cross-origin request denied",403));
-  if(req.get("sec-fetch-site")==="cross-site")return next(error("Cross-site request denied",403));
+  }
   // Mitigate public DNS rebinding in passwordless local mode.
   // Local dev proxy forwards the localhost host; configured production uses auth.
   if(!config.password&&!/^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(req.get("host")||""))return next(error("Local host required",403));
@@ -62,11 +81,21 @@ export function createApp(){
   throttle(req,"login",6);
   const pass=str(object(req.body).password,1024);
   if(config.password&&!timingSafeEqual(digest(pass),digest(config.password)))throw error("Invalid password",401);
-  for(const [k,v] of sessions)if(v<=now())sessions.delete(k);
-  const t=randomBytes(32).toString("hex");sessions.set(t,now()+12*3600000);cookie(res,t,12*3600000);
-  res.json({authenticated:true});
+  for(const [k,v] of sessions)if(v.until<=now())sessions.delete(k);
+  const t=randomBytes(32).toString("hex");
+  if(req.ragavanRemoteOrigin){
+   // Token is delivered only to the configured origin after password login.
+   sessions.set(t,{until:now()+12*3600000,mode:"bearer"});
+   return res.json({authenticated:true,token:t});
+  }
+  sessions.set(t,{until:now()+12*3600000,mode:"cookie"});
+  cookie(res,t,12*3600000);res.json({authenticated:true});
  });
- app.post("/api/logout",(req,res)=>{sessions.delete(token(req));cookie(res,"",0);res.json({ok:true})});
+ app.post("/api/logout",(req,res)=>{
+  sessions.delete(token(req));
+  if(!req.ragavanRemoteOrigin)cookie(res,"",0);
+  res.json({ok:true})
+ });
  app.use("/api",(req,res,next)=>{
   if(!authorized(req))return next(error("Sign in required",401));
   req.isAuthorized=()=>authorized(req);
@@ -122,6 +151,18 @@ export function createApp(){
   });
   res.json({...out,messages});
  }));
+ // Browser-generated answers are a user-authored reply, not a server inference.
+ // Only replace a recent matching UNKNOWN response, when local-model
+ // mode is explicitly enabled. The client must refer to the server-generated ID.
+ app.post("/api/browser-reply", (req,res)=>{
+  const body=object(req.body),messageId=str(body.messageId,100),text=str(body.text,2000);
+  const msg=transaction(d=>{
+   if(!d.prefs.llmEnabled||d.prefs.llmWhere!=="browser")throw error("Browser model is not enabled",409);
+   const m=d.messages.slice(-20).find(x=>x.id===messageId);
+   if(!m||m.role!=="ragavan"||m.intent!=="UNKNOWN")throw error("No matching unmatched response",409);
+   Object.assign(m,{text,intent:"BROWSER_LLM"});return m;
+  });res.json(msg);
+ });
  app.get("/api/report",(req,res)=>{const lang=req.query.lang||db().prefs.lang;if(!LANGS.includes(lang))throw error("Invalid language");res.json({text:buildReport(db(),lang)})});
  app.post("/api/report/now",(_,res)=>res.json(recordReport()));
  app.post("/api/tts/sarvam",asyncRoute(async(req,res)=>{throttle(req,"tts",30);const audio=await sarvamTTS(object(req.body));res.type("audio/mpeg").send(audio)}));

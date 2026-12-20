@@ -32,6 +32,7 @@ export default function App(){
  const [auth,setAuth]=useState<"checking"|"login"|"ready"|"offline">("checking"),[password,setPassword]=useState(""),[required,setRequired]=useState(false),[prefs,setPrefs]=useState(DEFAULT),[caps,setCaps]=useState<Capabilities|null>(null);
  const [messages,setMessages]=useState<Msg[]>([]),[items,setItems]=useState<Record<Group,Item[]>>({tasks:[],reminders:[],events:[],notes:[]}),[log,setLog]=useState<Log[]>([]),[history,setHistory]=useState<MoodEntry[]>([]);
  const [input,setInput]=useState(""),[status,setStatus]=useState("Idle"),[online,setOnline]=useState(false),[drawer,setDrawer]=useState(false),[tab,setTab]=useState("voice"),[toast,setToast]=useState(""),[wakeOn,setWakeOn]=useState(false),[bubble,setBubble]=useState(WELCOME.ml),[draft,setDraft]=useState(initialSliders),[wakeDraft,setWakeDraft]=useState(DEFAULT.wakePhrase);
+ const [backend,setBackend]=useState(api.endpoint()),[authBusy,setAuthBusy]=useState(false);
  const [gpu,setGpu]=useState<boolean|null>(null);
  const [llm,setLlm]=useState<{status:"idle"|"loading"|"ready"|"error";model:string;text:string;progress:number}>({status:"idle",model:DEFAULT_LLM_MODEL,text:"",progress:0});
  const pRef=useRef(prefs);pRef.current=prefs;const cRef=useRef(caps);cRef.current=caps;const busy=useRef(false),recognition=useRef<any>(null),statusRef=useRef(status);statusRef.current=status;const timer=useRef<ReturnType<typeof setTimeout>>();const chatRef=useRef<HTMLDivElement>(null);
@@ -40,11 +41,11 @@ export default function App(){
  const stopVoice=()=>{stopSpeaking();setStatus("Idle")};
  useEffect(()=>{hasWebGPU().then(setGpu).catch(()=>setGpu(false))},[]);
  const loadModel=async()=>{setLlm(l=>({...l,status:"loading",text:"Starting…",progress:0}));try{await loadLlm(llm.model,p=>setLlm(l=>({...l,text:p.text,progress:p.progress})));setLlm(l=>({...l,status:"ready",text:"Ready · "+loadedModel(),progress:1}))}catch(e:any){setLlm(l=>({...l,status:"error",text:e.message}))}};
- const session=async()=>{try{const s=await api.session();setRequired(s.required);setAuth(s.authenticated?"ready":"login")}catch(e:any){setAuth("offline");notice(e.message)}};
+ const session=async()=>{setAuth("checking");try{const s=await api.session();setRequired(s.required);setAuth(s.authenticated?"ready":"login")}catch(e:any){setAuth("offline");if(!api.needsEndpoint())notice(e.message)}};
  useEffect(()=>{session();const expire=()=>{stopMic();stopVoice();setAuth("login");setMessages([]);setItems({tasks:[],reminders:[],events:[],notes:[]})};window.addEventListener("ragavan-auth-required",expire);return()=>{window.removeEventListener("ragavan-auth-required",expire);clearTimeout(timer.current);stopSpeaking();recognition.current?.abort()}},[]);
  const refreshItems=async()=>{const result=await Promise.all(groups.map(n=>api.list(n)));setItems(Object.fromEntries(groups.map((n,i)=>[n,result[i]])) as Record<Group,Item[]>)};
  const refresh=async()=>{const [c,p,m,h,l]=await Promise.all([api.health(),api.prefs(),api.list("messages"),api.list("moodHistory"),api.list("voiceLog")]);setCaps(c);setPrefs({...DEFAULT,...p});setDraft(Object.fromEntries(sliders.map(k=>[k,p[k]??DEFAULT[k]])));setWakeDraft(p.wakePhrase);setMessages(m);setBubble(m[m.length-1]?.text||WELCOME[p.lang as keyof typeof WELCOME]);setHistory(h);setLog(l);await refreshItems()};
- const addMessage=(m:Msg)=>{setMessages(prev=>prev.some(x=>x.id===m.id)?prev:[...prev,m]);if(m.role==="ragavan")setBubble(m.text)};
+ const addMessage=(m:Msg)=>{setMessages(prev=>prev.some(x=>x.id===m.id)?prev.map(x=>x.id===m.id?m:x):[...prev,m]);if(m.role==="ragavan")setBubble(m.text)};
  const say=(text:string,p=pRef.current,force=false)=>{if(!force&&!p.autoVoice)return;speak(text,{engine:p.engine,speaker:p.speaker,mood:p.mood,lang:p.lang,sarvamConfigured:!!cRef.current?.sarvamConfigured,onStart:()=>{statusRef.current="Speaking";setStatus("Speaking")},onEnd:()=>setStatus("Idle"),onError:notice})};
  useEffect(()=>{
   if(auth!=="ready")return;
@@ -67,11 +68,13 @@ export default function App(){
    await Promise.all([refreshItems(),api.list("moodHistory").then(setHistory),api.list("voiceLog").then(setLog)]).catch(e=>notice(e.message));
    if(localLlm&&isLoaded()){
     try{const reply=await browserChat(text,saved.lang,out.mood);
-     const rec=await api.create("messages",{role:"ragavan",text:reply,intent:"LLM",at:new Date().toISOString()}).catch(()=>null);
-     addMessage(rec||{id:"local-"+Date.now(),role:"ragavan",text:reply,intent:"LLM",at:new Date().toISOString()});
+     const pending=out.messages.find((m:Msg)=>m.role==="ragavan"&&m.intent==="UNKNOWN");
+     if(!pending)throw new Error("Missing server response ID");
+     const rec=await api.browserReply(pending.id,reply);
+     addMessage(rec);
      say(reply,saved)
-    }catch(e:any){notice("Local model: "+e.message);say(out.reply,saved)}
-   }else{if(localLlm)notice("The local model is not loaded yet — Settings → engine → Load model.");say(out.reply,saved)}
+    }catch(e:any){notice("Local model: "+e.message);out.messages.filter((m:Msg)=>m.role==="ragavan").forEach(addMessage);say(out.reply,saved)}
+   }else{if(localLlm){notice("The local model is not loaded yet — Settings → engine → Load model.");out.messages.filter((m:Msg)=>m.role==="ragavan").forEach(addMessage)}say(out.reply,saved)}
    if(!saved.autoVoice)setStatus("Idle")}
   catch(e:any){setInput(text);setBubble("Request failed");notice(e.message);setStatus("Idle")}finally{busy.current=false}
  };
@@ -88,11 +91,27 @@ export default function App(){
  const applyMood=async()=>{try{const out=await api.mood(draft);setPrefs(out.prefs);setHistory(h=>[...h.filter(x=>x.id!==out.entry.id),out.entry]);setBubble(out.entry.reason);notice("Mood saved")}catch(e:any){notice(e.message)}};
  const haAction=async(domain:string,service:string)=>{try{const out=await api.ha(domain,service);setPrefs(p=>({...p,[out.pref]:out.value}));notice("Home Assistant accepted the service request (physical state not verified)")}catch(e:any){notice(e.message)}};
  const exportSVG=()=>{const svg=document.getElementById("ragavan-svg")?.cloneNode(true) as SVGSVGElement;if(!svg)return;svg.setAttribute("xmlns","http://www.w3.org/2000/svg");svg.setAttribute("width","400");svg.setAttribute("height","360");svg.querySelectorAll("[class]").forEach(e=>e.removeAttribute("class"));if(prefs.background!=="transparent"){const r=document.createElementNS("http://www.w3.org/2000/svg","rect");r.setAttribute("width","400");r.setAttribute("height","360");r.setAttribute("fill",prefs.background==="green"?"#00b140":prefs.background==="black"?"#101c27":"white");svg.prepend(r)}download("ragavan-"+prefs.expression+".svg",new Blob([new XMLSerializer().serializeToString(svg)],{type:"image/svg+xml"}))};
- const login=async()=>{try{await api.login(password);setPassword("");await session()}catch(e:any){notice(e.message)}};
- const logout=async()=>{try{await api.logout();stopMic();stopVoice();setAuth("login");setMessages([]);setItems({tasks:[],reminders:[],events:[],notes:[]})}catch(e:any){notice(e.message)}};
+ const login=async()=>{if(authBusy)return;setAuthBusy(true);try{await api.login(password);setPassword("");await session()}catch(e:any){notice(e.message)}finally{setAuthBusy(false)}};
+ const logout=async()=>{try{await api.logout()}catch(e:any){notice("Signed out locally; server logout could not be confirmed: "+e.message)}finally{api.clearSession();stopMic();stopVoice();setOnline(false);setAuth("login");setMessages([]);setItems({tasks:[],reminders:[],events:[],notes:[]})}};
+ const connect=async()=>{try{api.connect(backend);setBackend(api.endpoint());setPassword("");await session()}catch(e:any){notice(e.message)}};
  const chips=[["Time",Clock,"time"],["Report",Newspaper,"report"],["Tasks",CheckSquare,"tasks"],["Notes",NotebookPen,"my notes"],["Joke",Laugh,"joke"],["Who?",HelpCircle,"who are you"]] as const;
  const toastEl=toast&&<div role="status" className="toast">{toast}</div>;
- if(auth!=="ready")return <main className="authShell"><section className="login"><h1>Ragavan<span className="dot">.</span></h1><p>രാഘവൻ · Your personal voice companion</p>{auth==="login"?<form onSubmit={e=>{e.preventDefault();login()}}><label>Access password<input type="password" required value={password} onChange={e=>setPassword(e.target.value)} autoComplete="current-password"/></label><button className="btn">Sign in</button></form>:<><p>{auth==="checking"?"Connecting…":"Could not reach the server. This page needs the Ragavan API running (npm run prod) — a static host alone cannot run it."}</p><button className="btn" onClick={session}>Retry connection</button></>}</section>{toastEl}</main>;
+ if(auth!=="ready")return <main className="authShell"><section className="login">
+  <h1>Ragavan<span className="dot">.</span></h1><p>രാഘവൻ · Your personal voice companion</p>
+  {auth==="login"?<>
+   <p className="muted" style={{overflowWrap:"anywhere"}}>Backend: {api.endpoint()||window.location.origin}</p>
+   <form onSubmit={e=>{e.preventDefault();login()}}><label>Access password<input type="password" required value={password} onChange={e=>setPassword(e.target.value)} autoComplete="current-password"/></label><button className="btn" disabled={authBusy}>{authBusy?"Signing in…":"Sign in"}</button></form>
+   <button className="btn ghost spaceTop" disabled={authBusy} onClick={()=>{setPassword("");setAuth("offline")}}>Change backend</button>
+  </>:auth==="checking"?<p>Connecting…</p>:<>
+   <p>{api.needsEndpoint()?"Connect Ragavan to your running HTTPS backend.":"Could not reach the server. Ragavan needs a running Node API."}</p>
+   <form onSubmit={e=>{e.preventDefault();connect()}}>
+    <label>Backend HTTPS URL<input aria-label="Backend HTTPS URL" type="url" inputMode="url" placeholder="https://your-ragavan-api.example" value={backend} onChange={e=>setBackend(e.target.value)} required/></label>
+    <p className="muted">Enter only the server you control. Never enter your password or Sarvam key here.</p>
+    <button className="btn" type="submit">Connect backend</button>
+   </form>
+   {!api.needsEndpoint()&&<button className="btn ghost spaceTop" onClick={session}>Retry connection</button>}
+  </>}
+ </section>{toastEl}</main>;
  return <div className="app"><header><div><h1 className="logo">Ragavan<span className="dot">.</span> <span className="ml">രാഘവൻ</span></h1><div className="connection">{online?<Wifi size={12}/>:<WifiOff size={12}/>} {online?"Connected":"Reconnecting"} · Malayalam-first companion</div></div><div className="headRight"><span className={"status "+status.toLowerCase()}>{status}</span><button className="gear" aria-label="Settings" onClick={()=>setDrawer(true)}><Settings size={21}/></button>{required&&<button className="iconBtn" aria-label="Sign out" onClick={logout}><LogOut size={17}/></button>}</div></header>
  <main><section className={"stage "+prefs.background} aria-label="Ragavan character">{prefs.bubble&&<div className="bubble">{bubble}</div>}<RagavanBlob expression={status==="Listening"?"side":status==="Thinking"?"q":prefs.expression} accessory={prefs.accessory} mood={prefs.mood} speaking={status==="Speaking"} listening={status==="Listening"}/><div className="moodLabel"><strong>{prefs.mood[0].toUpperCase()+prefs.mood.slice(1)}</strong><span>{MOOD_ML[prefs.mood]} · Character mood</span></div><button className="power" disabled={busy.current} onClick={()=>send("power up")}><Zap size={16}/>Power Up</button></section>
  <section className="chat" ref={chatRef} aria-label="Conversation" role="log" aria-live="polite">

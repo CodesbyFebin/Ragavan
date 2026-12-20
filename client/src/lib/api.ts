@@ -1,20 +1,72 @@
-// Empty = same origin (server serves the client). Set VITE_API_URL when the client
-// is hosted elsewhere (e.g. GitHub Pages) and the API runs on its own host.
-const API=(import.meta.env.VITE_API_URL||"").replace(/\/$/,"");
-const CREDENTIALS:RequestCredentials=API?"include":"same-origin";
+// A static GitHub Pages deployment has no API by itself. The configured
+// HTTPS backend can be changed at runtime when a temporary tunnel rotates.
+// Never auto-select an endpoint from URL/query parameters.
+const endpointKey="ragavan.backend.v2";
+function normalizeEndpoint(value:string):string {
+ const url=new URL(value.trim());
+ const loopback=["localhost","127.0.0.1","[::1]"].includes(url.hostname);
+ if((url.protocol!=="https:"&&!(url.protocol==="http:"&&loopback))||
+    url.username||url.password||url.pathname!=="/"||url.search||url.hash)
+  throw new Error("Enter an HTTPS origin only, without credentials, path, or query.");
+ return url.origin;
+}
+function configuredEndpoint(){
+ let saved="";try{saved=sessionStorage.getItem(endpointKey)||""}catch{}
+ for(const value of [saved,import.meta.env.VITE_API_URL||""]){
+  if(value)try{return normalizeEndpoint(value)}catch{}
+ }return "";
+}
+let endpoint=configuredEndpoint();
+const projectPage=import.meta.env.BASE_URL!=="/";
+let bearer=""; // Intentionally memory only, never localStorage, URL or logs.
+function remote(){return Boolean(endpoint&&endpoint!==window.location.origin)}
+function url(path:string){
+ if(projectPage&&!endpoint)throw new Error("Enter the HTTPS URL of your running Ragavan backend.");
+ return endpoint+path;
+}
+function setEndpoint(value:string){
+ const next=normalizeEndpoint(value);
+ if(location.protocol==="https:"&&next.startsWith("http:"))throw new Error("An HTTPS page requires an HTTPS backend.");
+ bearer="";endpoint=next;try{sessionStorage.setItem(endpointKey,next)}catch{}
+}
+function authRequired(){bearer="";window.dispatchEvent(new Event("ragavan-auth-required"))}
+function responseError(res:Response,path:string){
+ if(res.status===401&&path!=="/api/login")authRequired();
+ return res.json().catch(()=>({})).then(body=>new Error(body.error||"HTTP "+res.status));
+}
+function request(path:string,opts:RequestInit={}){
+ const headers=new Headers(opts.headers);
+ if(opts.body!==undefined)headers.set("Content-Type","application/json");
+ if(remote()&&bearer)headers.set("Authorization","Bearer "+bearer);
+ return fetch(url(path),{...opts,headers,credentials:remote()?"omit":"same-origin",redirect:remote()?"error":"follow",cache:"no-store"});
+}
 async function req<T=any>(path:string,opts:RequestInit={}):Promise<T>{
- const res=await fetch(API+path,{...opts,credentials:CREDENTIALS,headers:{"Content-Type":"application/json",...opts.headers},signal:opts.signal||AbortSignal.timeout(40000)});
- if(!res.ok){
-  if(res.status===401&&path!=="/api/login")window.dispatchEvent(new Event("ragavan-auth-required"));
-  throw new Error((await res.json().catch(()=>({}))).error||"HTTP "+res.status);
- }
+ const res=await request(path,{...opts,signal:opts.signal||AbortSignal.timeout(40000)});
+ if(!res.ok)throw await responseError(res,path);
  return res.json();
 }
 const json=(method:string,body={})=>({method,body:JSON.stringify(body)});
 export const api={
- session:()=>req("/api/session"),
- login:(password:string)=>req("/api/login",json("POST",{password})),
- logout:()=>req("/api/logout",json("POST")),
+ endpoint:()=>endpoint,
+ needsEndpoint:()=>projectPage&&!endpoint,
+ connect:setEndpoint,
+ clearSession:()=>{bearer=""},
+ async session(){
+  const data=await req("/api/session");
+  if(typeof data.required!=="boolean"||typeof data.authenticated!=="boolean"||(remote()&&!data.required))
+   throw new Error("The configured backend does not offer a protected Ragavan session.");
+  return data;
+ },
+ async login(password:string){
+  const data=await req("/api/login",json("POST",{password}));
+  if(remote()){
+   if(typeof data.token!=="string"||!(/^[a-f0-9]{64}$/i.test(data.token)))
+     throw new Error("The backend needs the latest Ragavan cross-origin update.");
+   bearer=data.token;
+  }
+  return {authenticated:data.authenticated};
+ },
+ async logout(){try{return await req("/api/logout",json("POST"))}finally{bearer=""}},
  health:()=>req("/api/capabilities"),
  prefs:()=>req("/api/prefs"),
  savePrefs:(p:any)=>req("/api/prefs",json("PUT",p)),
@@ -24,19 +76,58 @@ export const api={
  remove:(name:string,id:string)=>req("/api/"+name+"/"+encodeURIComponent(id),json("DELETE")),
  clear:(name:string)=>req("/api/"+name,json("DELETE")),
  command:(text:string,lang:string)=>req("/api/command",json("POST",{text,lang})),
+ browserReply:(messageId:string,text:string)=>req("/api/browser-reply",json("POST",{messageId,text})),
  mood:(patch:any)=>req("/api/mood/apply",json("POST",patch)),
  reportNow:()=>req("/api/report/now",json("POST")),
  ha:(domain:string,service:string)=>req("/api/ha/call-service",json("POST",{domain,service})),
  export:()=>req("/api/export"),
  async sarvamAudio(text:string,speaker:string,mood:string,lang:string,signal:AbortSignal):Promise<Blob>{
-  const res=await fetch(API+"/api/tts/sarvam",{...json("POST",{text,speaker,mood,lang:lang==="ml"?"ml-IN":"en-IN"}),headers:{"Content-Type":"application/json"},credentials:CREDENTIALS,signal});
-  if(!res.ok)throw new Error((await res.json().catch(()=>({}))).error||"Sarvam "+res.status);
+  const res=await request("/api/tts/sarvam",{...json("POST",{text,speaker,mood,lang:lang==="ml"?"ml-IN":"en-IN"}),signal});
+  if(!res.ok)throw await responseError(res,"/api/tts/sarvam");
   return res.blob();
  },
  subscribe(onEvent:(event:string,data:any)=>void,onConnection:(online:boolean)=>void){
-  const es=new EventSource(API+"/api/events/stream",{withCredentials:Boolean(API)});
-  es.onopen=()=>onConnection(true);es.onerror=()=>onConnection(false);
-  for(const ev of ["report","reminder","mood"])es.addEventListener(ev,(e:any)=>{try{onEvent(ev,JSON.parse(e.data))}catch{}});
-  return ()=>es.close();
+  // EventSource cannot attach bearer headers. Fetch streaming preserves SSE
+  // framing, supports both authentication modes, and aborts cleanly on logout.
+  const controller=new AbortController(), signal=controller.signal;
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  let disconnected=false;
+  const reconnect=()=>{if(!signal.aborted)timer=setTimeout(()=>void stream(),2000)};
+  async function stream(){
+   try{
+    const response=await request("/api/events/stream",{signal,headers:{Accept:"text/event-stream"}});
+    if(response.status===401){authRequired();return}
+    if(!response.ok||!response.body||!response.headers.get("Content-Type")?.includes("text/event-stream"))throw new Error("SSE unavailable");
+    if(signal.aborted)return;
+    onConnection(true);disconnected=false;
+    const reader=response.body.getReader(), decoder=new TextDecoder();
+    let buffer="",event="message",data:string[]=[];
+    function line(input:string){
+     const value=input.endsWith("\r")?input.slice(0,-1):input;
+     if(!value){
+      if(data.length&&["report","reminder","mood"].includes(event)){
+       try{onEvent(event,JSON.parse(data.join("\n")))}catch{}
+      }
+      event="message";data=[];return;
+     }
+     if(value.startsWith(":"))return;
+     const idx=value.indexOf(":");
+     const name=idx<0?value:value.slice(0,idx);
+     let raw=idx<0?"":value.slice(idx+1);if(raw.startsWith(" "))raw=raw.slice(1);
+     if(name==="event")event=raw;else if(name==="data")data.push(raw);
+    }
+    try{
+     while(!signal.aborted){
+      const {done,value}=await reader.read();if(done)break;
+      buffer+=decoder.decode(value,{stream:true});
+      let i:number;while((i=buffer.indexOf("\n"))>=0){line(buffer.slice(0,i));buffer=buffer.slice(i+1)}
+      if(buffer.length>65536)throw new Error("Invalid SSE frame");
+     }
+    }finally{await reader.cancel().catch(()=>{});reader.releaseLock()}
+   }catch{/* Network failure is recoverable; application remains connected only after a successful stream. */}
+   if(!signal.aborted){if(!disconnected){onConnection(false);disconnected=true}reconnect()}
+  }
+  void stream();
+  return ()=>{controller.abort();if(timer!==undefined)clearTimeout(timer)};
  }
 };
