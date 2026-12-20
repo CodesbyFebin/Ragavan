@@ -1,4 +1,5 @@
 import {error} from "./validation.js";
+import {providerFetch,readBounded} from "./upstream.js";
 const spec={
  light:{env:"HA_LIGHT_ENTITY",services:["turn_on","turn_off"],pref:"haLights"},
  fan:{env:"HA_FAN_ENTITY",services:["turn_on","turn_off"],pref:"haFan"},
@@ -12,12 +13,11 @@ export async function haCallService(domain,service){
  if(!haConfigured()||!haEntities()[domain])throw error("Home Assistant device is not configured",503);
  const base=new URL(process.env.HA_URL);
  if(!["http:","https:"].includes(base.protocol)||base.username||base.password)throw error("Invalid HA_URL",503);
- const res=await fetch(new URL("/api/services/"+domain+"/"+service,base),{
+ const res=await providerFetch(new URL("/api/services/"+domain+"/"+service,base),{
   method:"POST",headers:{Authorization:"Bearer "+process.env.HA_TOKEN,"Content-Type":"application/json"},
   body:JSON.stringify({entity_id:process.env[s.env]}),signal:AbortSignal.timeout(10000),redirect:"error"
- });
- if(!res.ok)throw error("Home Assistant rejected the request ("+res.status+")",502);
+ },"Home Assistant");
  // HA confirms service acceptance, not physical state.
- await res.arrayBuffer();
+ await readBounded(res,1024*1024);
  return {accepted:true,pref:s.pref,value:["turn_on","media_play"].includes(service)};
 }

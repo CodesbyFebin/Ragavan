@@ -14,7 +14,8 @@ export const config={
 export function assertConfig(){
   if(!config.password && (config.origin||!["127.0.0.1","::1","localhost"].includes(config.host)||process.env.NODE_ENV==="production"))
     throw new Error("RAGAVAN_PASSWORD is required for production or network access.");
-  if(config.password && config.password.length<16) throw new Error("RAGAVAN_PASSWORD must contain at least 16 characters.");
+  if(!Number.isInteger(config.port)||config.port<1||config.port>65535)throw new Error("Invalid PORT");
+ if(config.password && (config.password.length<16||config.password.length>1024||!config.password.trim())) throw new Error("RAGAVAN_PASSWORD must contain at least 16 characters.");
   if(config.origin){
     let url;
     try{url=new URL(config.origin)}catch{throw new Error("APP_ORIGIN must be an exact HTTPS origin");}

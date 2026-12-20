@@ -1,7 +1,7 @@
 # Ragavan · രാഘവൻ
 <img width="2240" height="1120" alt="readme-banner" src="https://github.com/user-attachments/assets/f92d797d-c1da-4e9c-8231-6a0a5dc51cc6" />
 
-**Malayalam-first mood-aware personal voice companion.** Ragavan combines a hand-authored animated character with a persistent personal organizer and a deterministic multilingual command engine. Real optional server-side voice, LLM and home automation adapters have clear configuration and failure states.
+**Ragavan 2.1 · Malayalam-first mood-aware personal voice companion.** Ragavan combines a hand-authored animated character with a persistent personal organizer and a deterministic multilingual command engine. Real optional server-side voice, LLM and home automation adapters have clear configuration and failure states.
 <img width="576" height="1024" alt="ragavan-app" src="https://github.com/user-attachments/assets/68c40f1e-dc58-4728-bd87-ccdb531821b7" />
 
 ## Run locally
@@ -27,8 +27,8 @@ Open http://localhost:8787. Set a strong unique `RAGAVAN_PASSWORD` before exposi
 
 - **Character:** 16 expressions, eight optional accessories plus none, eye blinking, animated expressions and speech movement, a configurable stage and character-only SVG export. The retained character geometry originates from the supplied mood-aware prototype.
 - **Mood studio:** eight manual inputs (energy, comfort, social, light, temperature, joy, focus, calm); deterministic ordered rules, explanatory history and 11 manual moods. Character state is not a mental health assessment or camera-based emotion detector.
-- **Chat and command engine:** Malayalam, Manglish and English. Try `സമയം എത്രയാ`, `samayam`, `time`, `tasks`, `add task finish notes`, `remember my appointment is Friday`, `my notes`, `remind me call Amma` (one hour), `report`, `joke`, `power up`. The engine is rule-based; an optional LLM handles unrecognized messages only.
-- **Manager:** create, complete and delete tasks, reminders, dated events and notes; reminders/events accept local date and time, stored as UTC. Reports use configured timezone (default Asia/Kolkata).
+- **Chat and command engine:** Malayalam, Manglish and English. Try `സമയം എത്രയാ`, `samayam`, `time`, `tasks`, `add task finish notes`, `remember my appointment is Friday`, `my notes`, `remind me call Amma` (one hour), `remind me in 10 minutes to call Amma`, `report`, `joke`, `power up`. The engine is rule-based; an optional LLM handles unrecognized messages only.
+- **Manager:** search, create, edit, complete and delete tasks, reminders, dated events and notes; reminders/events accept local date and time, stored as UTC. Reports use configured timezone (default Asia/Kolkata).
 - **Realtime:** authenticated SSE pushes persisted reminders and hourly reports; reconnect reloads records. No browser notification or speech while browser is closed.
 - **Voice:** browser speech synthesis and recognition, opt-in wake phrase, optional Sarvam Bulbul v3 text-to-speech, bounded in-memory audio cache and stop playback. A browser may use network-backed recognition/synthesis, and microphone permission is required.
 - **Data control:** local JSON persistence, user-visible errors for failed mutations, voice transcript log opt-in, authenticated export and selective deletion.
@@ -40,7 +40,7 @@ Configure `.env` **server-side only**; never commit credentials.
 
 | Provider | Environment | Status |
 |---|---|---|
-| Sarvam | `SARVAM_API_KEY` | Real REST adapter; select Sarvam or Auto, test Malayalam. No live key supplied in validation. |
+| Sarvam | `SARVAM_API_KEY` | Real REST adapter; select Sarvam or Auto, test Malayalam. A live playback test in the app is required to verify the configured key. |
 | LLM | Full `LLM_URL`, `LLM_MODEL`, optionally `LLM_API_KEY` | OpenAI-compatible chat-completions request; explicitly enable in Engine. Only unmatched text, language and character mood are transmitted. No tools or persistence claims. |
 | Home Assistant | `HA_URL`, `HA_TOKEN` and one or more `HA_LIGHT_ENTITY`, `HA_FAN_ENTITY`, `HA_MEDIA_ENTITY` | Real scoped service adapter. No physical device or account was connected in validation. |
 
@@ -53,10 +53,10 @@ React/Vite app ── same-origin REST ── Express API
      │                              ├── atomic JSON database
      │                              ├── deterministic command/mood engines
      │                              ├── opt-in Sarvam/LLM/Home Assistant
-     └── authenticated EventSource ◄─ reminder/hourly scheduler
+     └── authenticated fetch SSE ◄─ reminder/hourly scheduler
 ```
 
-See [API](docs/API.md), [audit](docs/AUDIT.md), [deployment](docs/DEPLOYMENT.md), [verification](docs/VERIFICATION.md).
+See the [2.1 audit and release notes](docs/UPGRADE-2.1.md), [API](docs/API.md), [audit](docs/AUDIT.md), [deployment](docs/DEPLOYMENT.md), [verification](docs/VERIFICATION.md).
 
 ## Tests
 
@@ -74,7 +74,7 @@ Optional browser smoke test (after building): install Python Playwright and its 
 
 [Open the Ragavan Pages frontend](https://codesbyfebin.github.io/Ragavan/).
 Pages hosts the static client, **not** the Node API. Run the current backend on
-an HTTPS host, or use a temporary Cloudflare tunnel to your running Mac server.
+an HTTPS Node-capable host. The current production backend is hosted on Hostinger.
 Set the backend's environment server-side:
 
 ```dotenv
@@ -95,14 +95,14 @@ not depend on third-party cookies. SSE uses authenticated fetch streaming.
 
 For a permanent backend, optionally set the GitHub repository Actions variable
 `API_URL` to its HTTPS origin. The next Pages build preconfigures that URL.
-A rotating tunnel can be entered at runtime, without a repository redeploy.
+An alternate trusted HTTPS backend can be entered at runtime without a repository redeploy.
 See [online deployment](docs/ONLINE.md) for setup, verification and limits.
 
 ## Local language model (WebLLM)
 
 Settings → engine → **Answer unmatched messages with → Local model in this browser**
 runs an LLM entirely on your machine through [WebLLM](https://github.com/mlc-ai/web-llm).
-No key, no server call, nothing leaves the device; the weights download once
+No inference key or remote model call is required. Messages and model replies are stored on the Ragavan backend; the weights download once
 (Qwen2.5 0.5B ≈ 0.4 GB up to Llama 3.2 3B ≈ 1.9 GB) and are cached by the browser.
 
 The runtime is WebAssembly, but the model maths runs as **WebGPU kernels**, so it

@@ -27,7 +27,7 @@ async function req(url,method="GET",body,headers={},auth=true){
  const data=await res.json();return {res,data};
 }
 test("public health is minimal, sensitive API requires authentication",async()=>{
- const {res,data}=await req("/api/health");assert.equal(res.status,200);assert.equal(res.headers.get("x-content-type-options"),"nosniff");assert.match(res.headers.get("content-security-policy"),/frame-ancestors/);assert.equal(data.version,"2.0.0");assert.equal(data.sarvamConfigured,undefined);
+ const {res,data}=await req("/api/health");assert.equal(res.status,200);assert.equal(res.headers.get("x-content-type-options"),"nosniff");assert.match(res.headers.get("content-security-policy"),/frame-ancestors/);assert.equal(data.version,"2.1.0");assert.equal(data.sarvamConfigured,undefined);
  assert.equal((await req("/api/prefs")).res.status,401);
  assert.equal((await req("/api/events/stream")).res.status,401);
 });

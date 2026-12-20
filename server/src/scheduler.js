@@ -1,13 +1,17 @@
 import {db,transaction,id} from "./db.js";
 import {buildReport} from "./report.js";
+import {error} from "./validation.js";
 const clients=new Map();
 export function sseHandler(req,res){
- res.writeHead(200,{"Content-Type":"text/event-stream","Cache-Control":"no-cache, no-transform","Connection":"keep-alive","X-Accel-Buffering":"no"});
+ if(clients.size>=32)throw error("Too many live connections; close unused tabs",429);
+ res.writeHead(200,{"Content-Type":"text/event-stream","Cache-Control":"no-store, no-transform","Connection":"keep-alive","X-Accel-Buffering":"no"});
  res.write("event: hello\ndata: {}\n\n");
  clients.set(res,req.isAuthorized);
- const heartbeat=setInterval(()=>{if(res.writableEnded)return;if(!req.isAuthorized()){res.end();return}res.write(": heartbeat\n\n")},15000);
+ const heartbeat=setInterval(()=>{if(res.writableEnded)return;if(!req.isAuthorized()||res.writableLength>65536){res.end();return}res.write(": heartbeat\n\n")},15000);
  res.on("close",()=>{clearInterval(heartbeat);clients.delete(res)});
 }
+export function closeExpiredStreams(){for(const [res,valid] of clients)if(!valid())res.end()}
+export function closeStreams(){for(const res of clients.keys())res.end()}
 export function broadcast(event,data){
  for(const [res,isAuthorized] of clients) if(!res.writableEnded){if(!isAuthorized()){res.end();continue}if(res.writableLength>65536){res.end();continue}res.write("event: "+event+"\ndata: "+JSON.stringify(data)+"\n\n")}
 }
@@ -18,7 +22,7 @@ export function recordReport(){
 const hourKey=d=>new Intl.DateTimeFormat("en-CA",{timeZone:process.env.TZ||"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",hourCycle:"h23"}).format(d);
 let lastHour=hourKey(new Date());
 export function tick(now=new Date()){
- const due=db().reminders.filter(r=>!r.done&&!r.fired&&Date.parse(r.at)<=now.getTime()).map(r=>r.id);
+ const due=db().reminders.filter(r=>!r.done&&!r.fired&&Number.isFinite(Date.parse(r.at))&&Date.parse(r.at)<=now.getTime()).map(r=>r.id);
  if(due.length){
   const msgs=transaction(d=>due.map(rid=>{const r=d.reminders.find(x=>x.id===rid);r.fired=true;
    const label={ml:"ഓർമ്മിപ്പിക്കൽ: ",manglish:"Ormippikkal: ",en:"Reminder: "}[d.prefs.lang];
