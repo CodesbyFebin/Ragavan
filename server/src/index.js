@@ -34,7 +34,7 @@ export function createApp(){
  }
  app.use((req,res,next)=>{
   res.set({"X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"no-referrer",
-   "Content-Security-Policy":"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+   "Content-Security-Policy":"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://huggingface.co https://*.huggingface.co https://cdn-lfs.huggingface.co https://*.hf.co https://raw.githubusercontent.com https://*.githubusercontent.com; worker-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
    "Permissions-Policy":"microphone=(self), camera=(), geolocation=()"});
   next();
  });
@@ -106,7 +106,7 @@ export function createApp(){
   if(out.ha){
    try{const ack=await haCallService(out.ha.domain,out.ha.service);out={...out,reply:({ml:"ഹോം അസിസ്റ്റന്റ് അഭ്യർത്ഥന സ്വീകരിച്ചു.",manglish:"Home Assistant request sweekarichu.",en:"Home Assistant accepted the service request."})[lang],ha:ack}}
    catch(e){out={...out,intent:"DEVICE_ERROR",mood:"thinking",expression:"q",reply:({ml:"ഉപകരണ അഭ്യർത്ഥന പരാജയപ്പെട്ടു: ",manglish:"Device request paraajayappettu: ",en:"Device request failed: "})[lang]+(e.status?e.message:"Connection failed"),ha:null}}
-  }else if(out.intent==="UNKNOWN"&&db().prefs.llmEnabled){
+  }else if(out.intent==="UNKNOWN"&&db().prefs.llmEnabled&&db().prefs.llmWhere!=="browser"){
    try{out={...out,reply:await chatCompletion(text,lang,db().prefs.mood),intent:"LLM",mood:"calm",expression:"front"}}
    catch(e){out={...out,reply:out.reply+" (LLM unavailable: "+(e.status?e.message:"connection failed")+")",intent:"LLM_ERROR"}}
   }

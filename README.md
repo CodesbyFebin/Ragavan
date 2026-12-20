@@ -86,3 +86,21 @@ bakes it in as `VITE_API_URL`, and the server must list the Pages origin:
 APP_ORIGIN=https://<owner>.github.io   # enables CORS + SameSite=None session cookie
 RAGAVAN_PASSWORD=<16+ characters>
 ```
+
+## Local language model (WebLLM)
+
+Settings → engine → **Answer unmatched messages with → Local model in this browser**
+runs an LLM entirely on your machine through [WebLLM](https://github.com/mlc-ai/web-llm).
+No key, no server call, nothing leaves the device; the weights download once
+(Qwen2.5 0.5B ≈ 0.4 GB up to Llama 3.2 3B ≈ 1.9 GB) and are cached by the browser.
+
+The runtime is WebAssembly, but the model maths runs as **WebGPU kernels**, so it
+needs Chrome/Edge 113+ or Safari 26+ on macOS, plus a few GB of free RAM. Without
+a WebGPU adapter the setting stays visible, the Load button is disabled and the
+reason is shown — there is no CPU-only mode inside WebLLM.
+
+The server's Content-Security-Policy is opened just enough for this
+(`'wasm-unsafe-eval'`, a blob worker, and `huggingface.co` /
+`raw.githubusercontent.com` for the weights and the model library). Set
+`llmEnabled` and `llmWhere: "browser"` in prefs; `"server"` keeps using the
+configured `LLM_URL` endpoint instead.

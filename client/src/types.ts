@@ -1,7 +1,7 @@
 export type Lang="ml"|"manglish"|"en";
 export interface Prefs {
  lang:Lang;expression:string;accessory:string;background:string;bubble:boolean;
- engine:"auto"|"sarvam"|"browser";speaker:string;hourly:boolean;autoVoice:boolean;llmEnabled:boolean;voiceLogEnabled:boolean;
+ engine:"auto"|"sarvam"|"browser";speaker:string;hourly:boolean;autoVoice:boolean;llmEnabled:boolean;llmWhere:"server"|"browser";voiceLogEnabled:boolean;
  mood:string;energy:number;joy:number;calm:number;focus:number;comfort:number;social:number;light:number;temp:number;
  wakePhrase:string;haLights:boolean;haFan:boolean;haMusic:boolean;
 }

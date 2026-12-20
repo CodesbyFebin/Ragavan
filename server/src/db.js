@@ -10,7 +10,7 @@ export const COLLECTIONS=["messages","tasks","reminders","events","notes","moodH
 const seed=()=>({
   schemaVersion:2,
   prefs:{lang:"ml",expression:"happy",accessory:"none",background:"white",bubble:true,
-    engine:"auto",speaker:"shubh",hourly:true,autoVoice:false,llmEnabled:false,voiceLogEnabled:false,
+    engine:"auto",speaker:"shubh",hourly:true,autoVoice:false,llmEnabled:false,llmWhere:"server",voiceLogEnabled:false,
     mood:"happy",energy:70,joy:80,calm:60,focus:55,comfort:70,social:55,light:65,temp:26,
     wakePhrase:"rakavooo",haLights:false,haFan:false,haMusic:false},
   ...Object.fromEntries(COLLECTIONS.map(n=>[n,[]]))
