@@ -22,7 +22,9 @@ export function createApp(){
  const digest=s=>createHash("sha256").update(s).digest();
  const token=req=>req.headers.cookie?.split(";").map(x=>x.trim()).find(x=>x.startsWith("ragavan_session="))?.slice(16);
  const authorized=req=>!config.password||Boolean(sessions.get(token(req))>now());
- const cookie=(res,t,maxAge)=>res.cookie("ragavan_session",t,{httpOnly:true,sameSite:"strict",secure:config.secure,path:"/",maxAge});
+ // A separately hosted SPA (GitHub Pages) needs SameSite=None cookies, which require HTTPS.
+ const crossSite=Boolean(config.origin);
+ const cookie=(res,t,maxAge)=>res.cookie("ragavan_session",t,{httpOnly:true,sameSite:crossSite?"none":"strict",secure:config.secure||crossSite,path:"/",maxAge});
  function throttle(req,kind,limit){
   const key=kind+":"+req.ip;const t=now();
   for(const [k,v] of rate)if(v.until<=t)rate.delete(k);
@@ -40,7 +42,11 @@ export function createApp(){
   res.set("Cache-Control","no-store");
   // Browser cross-origin writes are denied, even in unauthenticated loopback mode.
   const origin=req.headers.origin;
-  if(origin&&origin!==(config.origin||req.protocol+"://"+req.get("host")))return next(error("Cross-origin request denied",403));
+  if(origin&&config.origin&&origin===config.origin){
+   res.set({"Access-Control-Allow-Origin":origin,"Access-Control-Allow-Credentials":"true","Vary":"Origin",
+    "Access-Control-Allow-Methods":"GET,POST,PUT,PATCH,DELETE,OPTIONS","Access-Control-Allow-Headers":"Content-Type"});
+   if(req.method==="OPTIONS")return res.status(204).end();
+  } else if(origin&&origin!==(config.origin||req.protocol+"://"+req.get("host")))return next(error("Cross-origin request denied",403));
   if(req.get("sec-fetch-site")==="cross-site")return next(error("Cross-site request denied",403));
   // Mitigate public DNS rebinding in passwordless local mode.
   // Local dev proxy forwards the localhost host; configured production uses auth.

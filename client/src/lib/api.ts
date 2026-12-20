@@ -1,5 +1,9 @@
+// Empty = same origin (server serves the client). Set VITE_API_URL when the client
+// is hosted elsewhere (e.g. GitHub Pages) and the API runs on its own host.
+const API=(import.meta.env.VITE_API_URL||"").replace(/\/$/,"");
+const CREDENTIALS:RequestCredentials=API?"include":"same-origin";
 async function req<T=any>(path:string,opts:RequestInit={}):Promise<T>{
- const res=await fetch(path,{...opts,credentials:"same-origin",headers:{"Content-Type":"application/json",...opts.headers},signal:opts.signal||AbortSignal.timeout(40000)});
+ const res=await fetch(API+path,{...opts,credentials:CREDENTIALS,headers:{"Content-Type":"application/json",...opts.headers},signal:opts.signal||AbortSignal.timeout(40000)});
  if(!res.ok){
   if(res.status===401&&path!=="/api/login")window.dispatchEvent(new Event("ragavan-auth-required"));
   throw new Error((await res.json().catch(()=>({}))).error||"HTTP "+res.status);
@@ -25,12 +29,12 @@ export const api={
  ha:(domain:string,service:string)=>req("/api/ha/call-service",json("POST",{domain,service})),
  export:()=>req("/api/export"),
  async sarvamAudio(text:string,speaker:string,mood:string,lang:string,signal:AbortSignal):Promise<Blob>{
-  const res=await fetch("/api/tts/sarvam",{...json("POST",{text,speaker,mood,lang:lang==="ml"?"ml-IN":"en-IN"}),headers:{"Content-Type":"application/json"},credentials:"same-origin",signal});
+  const res=await fetch(API+"/api/tts/sarvam",{...json("POST",{text,speaker,mood,lang:lang==="ml"?"ml-IN":"en-IN"}),headers:{"Content-Type":"application/json"},credentials:CREDENTIALS,signal});
   if(!res.ok)throw new Error((await res.json().catch(()=>({}))).error||"Sarvam "+res.status);
   return res.blob();
  },
  subscribe(onEvent:(event:string,data:any)=>void,onConnection:(online:boolean)=>void){
-  const es=new EventSource("/api/events/stream");
+  const es=new EventSource(API+"/api/events/stream",{withCredentials:Boolean(API)});
   es.onopen=()=>onConnection(true);es.onerror=()=>onConnection(false);
   for(const ev of ["report","reminder","mood"])es.addEventListener(ev,(e:any)=>{try{onEvent(ev,JSON.parse(e.data))}catch{}});
   return ()=>es.close();

@@ -67,3 +67,20 @@ npm run audit:prod       # production dependency vulnerability check
 CI runs the build and tests on Node 22 and 24. The project is a **single-user, single-server** release candidate, not a multi-tenant hosted SaaS. The JSON storage is not suitable for replicas/concurrent server processes. See deployment notes for backup/restore, HTTPS and scaling limitations.
 
 Optional browser smoke test (after building): install Python Playwright and its Chromium browser, then run `python tests/browser_smoke.py`. Set `RAGAVAN_CHROMIUM_PATH` to an existing Chromium executable if needed. The test starts an isolated local server and does not use production credentials or data.
+
+## GitHub Pages (interface only)
+
+`.github/workflows/pages.yml` publishes the built client to
+`https://<owner>.github.io/Ragavan/` on every push to `main`.
+
+GitHub Pages is static hosting, so it cannot run the Express API: the published
+page loads the interface and then reports that it cannot reach the server. To make
+it a working app, host `server/` anywhere Node runs (a small VPS, Render, Railway,
+Fly.io) and add a repository variable named `API_URL` holding that server's public
+HTTPS URL (Settings → Secrets and variables → Actions → Variables). The workflow
+bakes it in as `VITE_API_URL`, and the server must list the Pages origin:
+
+```bash
+APP_ORIGIN=https://<owner>.github.io   # enables CORS + SameSite=None session cookie
+RAGAVAN_PASSWORD=<16+ characters>
+```
