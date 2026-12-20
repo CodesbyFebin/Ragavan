@@ -113,3 +113,14 @@ test("durable due reminder push retries, excludes private title, and records acc
   assert.ok(Object.values(JSON.parse(fs.readFileSync(path.join(dir,"push-private.json"))).deliveries).some(x=>x.accepted&&x.attempts===2));
  }finally{unsubscribePush(endpoint);transaction(d=>{d.reminders=d.reminders.filter(r=>r.id!=="contract-retry")})}
 });
+test("cron is a narrow service credential, not a user session or query-string secret",async()=>{
+ const {cronToken}=await import("../server/src/cron-auth.js");
+ const key=cronToken();assert.match(key,/^[a-f0-9]{64}$/);assert.notEqual(key,password);
+ const call=(headers={},suffix="")=>fetch(base+"/api/cron/tick"+suffix,{method:"POST",headers:{"Content-Type":"application/json",...headers},body:"{}"});
+ assert.equal((await call()).status,401);
+ assert.equal((await call({Authorization:"Bearer "+token})).status,401);
+ assert.equal((await call({Authorization:"Bearer "+key,Origin:origin})).status,401);
+ assert.equal((await call({},"?key="+key)).status,401);
+ assert.deepEqual(await (await call({Authorization:"Bearer "+key})).json(),{ok:true});
+ assert.equal((await fetch(base+"/api/export",{headers:{Authorization:"Bearer "+key}})).status,401);
+});

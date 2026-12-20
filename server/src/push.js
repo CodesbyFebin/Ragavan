@@ -9,7 +9,7 @@ import {error} from "./validation.js";
 import {db} from "./db.js";
 const file=path.join(path.resolve(process.env.DATA_DIR||fileURLToPath(new URL("../data",import.meta.url))),"push-private.json");
 const DAY=86400000;
-let state,running=false;
+let state,running=null;
 function save(next){
  fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});
  const temp=file+"."+randomUUID()+".tmp";
@@ -61,10 +61,10 @@ export async function testPush(endpoint){
 // Retry transient errors; after restart, pending deliveries are rediscovered.
 // A crash between provider acceptance and fsync can duplicate a delivery;
 // the service worker replaces notifications with the same stable tag.
-export async function dispatchPush(now=Date.now(),deliver=send){
- if(running||(!state&&!fs.existsSync(file)))return;
- running=true;
- try{
+export function dispatchPush(now=Date.now(),deliver=send){
+ if(running)return running;
+ if(!state&&!fs.existsSync(file))return Promise.resolve();
+ const work=async()=>{
   const current=load();if(!current.subscriptions.length)return;
   const due=db().reminders.filter(r=>r.fired&&!r.done&&r.firedAt&&Date.parse(r.at)>=now-DAY&&Date.parse(r.firedAt)<=now);
   const expired=Object.keys(current.deliveries).filter(k=>current.deliveries[k].at<now-DAY);
@@ -86,5 +86,7 @@ export async function dispatchPush(now=Date.now(),deliver=send){
    next.deliveries[key]={at:now,accepted,attempts,next:now+Math.min(3600000,30000*2**attempts)};
    save(next);
   }
- }finally{running=false}
+ };
+ running=work().finally(()=>{running=null});
+ return running;
 }

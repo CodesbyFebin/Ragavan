@@ -30,8 +30,8 @@ export function tick(now=new Date()){
    const m={id:id(),role:"ragavan",text:label+r.title,intent:"REMINDER",at:now.toISOString()};d.messages.push(m);return m}));
   for(const m of msgs)broadcast("reminder",m);
  }
- void dispatchPush(now.getTime()).catch(()=>console.error("Reminder push worker failed"));
  const hour=hourKey(now);
  if(hour!==lastHour){lastHour=hour;if(db().prefs.hourly)recordReport()}
+ return dispatchPush(now.getTime()).catch(()=>{console.error("Reminder push worker failed");return false});
 }
 export function startScheduler(){tick();const timer=setInterval(()=>{try{tick()}catch(e){console.error("Scheduler error:",e.message)}},15000);return ()=>clearInterval(timer)}

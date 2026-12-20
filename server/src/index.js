@@ -12,6 +12,7 @@ import {sseHandler,startScheduler,recordReport,broadcast,tick,closeExpiredStream
 import {haConfigured,haEntities,haCallService} from "./ha.js";
 import {llmConfigured,llmInfo,chatCompletion} from "./llm.js";
 import {pushPublicKey,subscribePush,unsubscribePush,pushStatus,testPush} from "./push.js";
+import {validCronToken} from "./cron-auth.js";
 import {computeMood} from "./mood.js";
 import {error,object,str,prefsPatch,itemPatch,LANGS} from "./validation.js";
 
@@ -105,6 +106,14 @@ export function createApp(){
   if(!req.ragavanRemoteOrigin)cookie(res,"",0);
   res.json({ok:true})
  });
+ // Host cron authenticates only to this narrow action. It cannot establish a
+ // user session, read records, or use the Pages bearer token.
+ app.post("/api/cron/tick",asyncRoute(async(req,res)=>{
+  throttle(req,"cron",12);
+  if(req.get("origin")||!validCronToken(req.get("authorization")))throw error("Scheduler authorization required",401);
+  const result=await tick();if(result===false)throw error("Reminder worker failed",503);
+  res.json({ok:true});
+ }));
  app.use("/api",(req,res,next)=>{
   if(!authorized(req))return next(error("Sign in required",401));
   req.isAuthorized=()=>authorized(req);

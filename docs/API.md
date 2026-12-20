@@ -29,6 +29,7 @@ JSON mutations use `Content-Type: application/json`; STT accepts bounded raw aud
 | POST | /api/push/status | `{endpoint}`; subscription status |
 | POST | /api/push/unsubscribe | `{endpoint}`; revoke server subscription |
 | POST | /api/push/test | `{endpoint}`; send private generic test, acceptance not delivery |
+| POST | /api/cron/tick | Protected service-only authorization; catches up due reminders; no records returned |
 | POST | /api/ha/call-service | `{domain,service}`; approved entity scoped server-side |
 | GET | /api/export | JSON export of all personal records |
 
