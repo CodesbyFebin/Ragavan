@@ -35,6 +35,16 @@ persistent DATA_DIR. In the hosting secret settings:
 - SARVAM_API_KEY=(your key, optional)
 - DATA_DIR=(persistent private storage path)
 
+For Hostinger Managed Node.js, use the Express preset, Node 22.x or 24.x,
+repository root, and entry file `server/src/hostinger.js`. The API-only
+deployment does not require a client build; GitHub Pages serves the frontend.
+The hosting launcher imports its entry file, so the dedicated entry explicitly
+calls the shared start function. Let the provider assign PORT. Put DATA_DIR
+outside the provider-managed build and public web directories. Do not add
+credentials to the repository. The managed platform can stop background timers
+and limits individual request duration; reminders require an active server or
+separately configured scheduled processing.
+
 Use HTTPS only for remote clients and set its origin in the Pages connection
 screen. Optionally set repository variable API_URL for a permanent preconfigured
 endpoint and deploy Pages again; do not place credentials in Actions variables.

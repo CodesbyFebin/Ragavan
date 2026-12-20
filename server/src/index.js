@@ -179,8 +179,10 @@ export function createApp(){
  });
  return app;
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(path.resolve(process.argv[1])).href){
+export function startServer(){
  const app=createApp(),server=app.listen(config.port,config.host,()=>console.log("Ragavan listening on "+config.host+":"+config.port));
  const stop=startScheduler();
  for(const signal of ["SIGINT","SIGTERM"])process.once(signal,()=>{stop();server.close(()=>process.exit(0));setTimeout(()=>process.exit(0),5000).unref()});
+ return server;
 }
+if(process.argv[1]&&import.meta.url===pathToFileURL(path.resolve(process.argv[1])).href)startServer();
