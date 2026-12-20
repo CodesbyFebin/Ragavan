@@ -4,4 +4,3 @@ dist
 server/data/db.json
 *.log
 .DS_Store
-*.tsbuildinfo

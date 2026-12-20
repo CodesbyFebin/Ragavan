@@ -3,11 +3,11 @@ import { Settings, Mic, Send, Zap, X, Clock, Newspaper, CheckSquare, Laugh, Ligh
 import RagavanBlob from "./components/RagavanBlob";
 import { api } from "./lib/api";
 import { speak, stopSpeaking, getRecognition, hasMalayalamVoice, onVoicesChanged } from "./lib/voice";
-import { Prefs, Msg, Item, EXPRESSIONS, ACCESSORIES, SPEAKERS, WAKE_VARIANTS } from "./types";
+import { Prefs, Msg, Item, EXPRESSIONS, ACCESSORIES, SPEAKERS, SPEAKER_LABELS, WAKE_VARIANTS } from "./types";
 
 const DEFAULT_PREFS: Prefs = {
   lang: "ml", expression: "happy", accessory: "none", background: "white", bubble: true,
-  engine: "auto", speaker: "neha", hourly: true, mood: "happy",
+  engine: "auto", speaker: "shubh", hourly: true, mood: "happy",
   energy: 70, joy: 80, calm: 60, focus: 55, wakePhrase: "rakavooo",
   haLights: false, haFan: false, haMusic: false
 };
@@ -273,7 +273,7 @@ rest_command:
                   </select></label>
                 <label>Speaker
                   <select value={prefs.speaker} onChange={e => updatePrefs({ speaker: e.target.value })}>
-                    {SPEAKERS.map(s => <option key={s} value={s}>{s[0].toUpperCase() + s.slice(1)}</option>)}
+                    {SPEAKERS.map(s => <option key={s} value={s}>{SPEAKER_LABELS[s] || s}</option>)}
                   </select></label>
                 <p className="muted">{health?.sarvamConfigured
                   ? "Sarvam key found on server ✓ (SARVAM_API_KEY in .env)"

@@ -9,7 +9,7 @@ const dbFile = path.join(dataDir, "db.json");
 const seed = () => ({
   prefs: {
     lang: "ml", expression: "happy", accessory: "none", background: "white",
-    bubble: true, engine: "auto", speaker: "neha", hourly: true,
+    bubble: true, engine: "auto", speaker: "shubh", hourly: true,
     mood: "happy", energy: 70, joy: 80, calm: 60, focus: 55,
     wakePhrase: "rakavooo", haLights: false, haFan: false, haMusic: false
   },
