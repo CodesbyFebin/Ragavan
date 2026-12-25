@@ -6,6 +6,7 @@ const spec={
  media_player:{env:"HA_MEDIA_ENTITY",services:["media_play","media_pause"],pref:"haMusic"}
 };
 export const haEntities=()=>Object.fromEntries(Object.entries(spec).map(([k,s])=>[k,Boolean(process.env[s.env]&&new RegExp("^"+k+"\\.[a-z0-9_]+$").test(process.env[s.env]))]));
+export const haAllowed=(domain,service)=>Boolean(Object.hasOwn(spec,domain)&&spec[domain]&&spec[domain].services.includes(service));
 export const haConfigured=()=>Boolean(process.env.HA_URL&&process.env.HA_TOKEN&&Object.values(haEntities()).some(Boolean));
 export async function haCallService(domain,service){
  const s=Object.hasOwn(spec,domain)&&spec[domain];

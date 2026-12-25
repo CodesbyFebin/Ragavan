@@ -96,22 +96,31 @@ test("push opt-in is authenticated, VAPID survives re-open, and secrets are not 
  assert.equal((await post("/api/push/unsubscribe",{endpoint})).status,200);
  assert.equal((await (await post("/api/push/status",{endpoint})).json()).subscribed,false);
 });
-test("durable due reminder push retries, excludes private title, and records acceptance per device",async()=>{
- const {subscribePush,unsubscribePush,dispatchPush}=await import("../server/src/push.js");
- const {transaction}=await import("../server/src/db.js");
+test("durable reminder outbox: fire+enqueue is one transaction, retries with backoff, excludes private title",async()=>{
+ const {subscribePush,unsubscribePush}=await import("../server/src/push.js");
+ const {dispatchOutbox,tick}=await import("../server/src/scheduler.js");
+ const {sqlite,transaction}=await import("../server/src/db.js");
  const endpoint="https://fcm.googleapis.com/fcm/send/contract-retry";
  subscribePush({endpoint,keys});
  const now=Date.now()+1000,at=new Date(now).toISOString();
- transaction(d=>{d.reminders.push({id:"contract-retry",title:"private title sentinel",at,firedAt:at,fired:true,done:false})});
+ transaction(d=>{d.reminders.push({id:"contract-retry",title:"private title sentinel",at,done:false})});
  let calls=0;
  const deliver=async(device,tag)=>{calls++;assert.equal(device.subscription.endpoint,endpoint);assert.match(tag,/^ragavan-[a-f0-9]{32}$/);assert.ok(!tag.includes("private"));if(calls===1)throw new Error("contract transient failure")};
  try{
-  await dispatchPush(now,deliver);assert.equal(calls,1);
-  await dispatchPush(now+1000,deliver);assert.equal(calls,1);
-  await dispatchPush(now+120000,deliver);assert.equal(calls,2);
-  await dispatchPush(now+180000,deliver);assert.equal(calls,2);
-  assert.ok(Object.values(JSON.parse(fs.readFileSync(path.join(dir,"push-private.json"))).deliveries).some(x=>x.accepted&&x.attempts===2));
- }finally{unsubscribePush(endpoint);transaction(d=>{d.reminders=d.reminders.filter(r=>r.id!=="contract-retry")})}
+  // one pass: the reminder is marked fired, the message and the outbox row commit together, first delivery attempt fails
+  await tick(new Date(now),deliver);assert.equal(calls,1);
+  let row=sqlite().prepare("SELECT status,attempts,payload FROM outbox WHERE ref='contract-retry'").get();
+  assert.equal(row.status,"pending");assert.equal(row.attempts,1);assert.ok(!row.payload.includes("private"));
+  // backoff: not retried early
+  await dispatchOutbox(now+1000,deliver);assert.equal(calls,1);
+  await dispatchOutbox(now+120000,deliver);assert.equal(calls,2);
+  await dispatchOutbox(now+180000,deliver);assert.equal(calls,2);
+  row=sqlite().prepare("SELECT status,attempts,delivered_at FROM outbox WHERE ref='contract-retry'").get();
+  assert.equal(row.status,"delivered");assert.equal(row.attempts,2);assert.ok(row.delivered_at>0);
+  // a second tick never re-fires or re-enqueues the same reminder
+  await tick(new Date(now+1000),deliver);assert.equal(calls,2);
+  assert.equal(sqlite().prepare("SELECT COUNT(*) AS n FROM outbox WHERE ref='contract-retry'").get().n,1);
+ }finally{unsubscribePush(endpoint);transaction(d=>{d.reminders=d.reminders.filter(r=>r.id!=="contract-retry")});sqlite().prepare("DELETE FROM outbox WHERE ref='contract-retry'").run()}
 });
 test("cron is a narrow service credential, not a user session or query-string secret",async()=>{
  const {cronToken}=await import("../server/src/cron-auth.js");

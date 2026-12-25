@@ -27,7 +27,7 @@ async function req(url,method="GET",body,headers={},auth=true){
  const data=await res.json();return {res,data};
 }
 test("public health is minimal, sensitive API requires authentication",async()=>{
- const {res,data}=await req("/api/health");assert.equal(res.status,200);assert.equal(res.headers.get("x-content-type-options"),"nosniff");assert.match(res.headers.get("content-security-policy"),/frame-ancestors/);assert.equal(data.version,"2.2.0");assert.equal(data.sarvamConfigured,undefined);
+ const {res,data}=await req("/api/health");assert.equal(res.status,200);assert.equal(res.headers.get("x-content-type-options"),"nosniff");assert.match(res.headers.get("content-security-policy"),/frame-ancestors/);assert.equal(data.version,"3.0.0-rc1");assert.equal(data.sarvamConfigured,undefined);
  assert.equal((await req("/api/prefs")).res.status,401);
  assert.equal((await req("/api/events/stream")).res.status,401);
 });
@@ -46,7 +46,7 @@ test("cross-origin writes and unknown fields rejected",async()=>{
 test("valid preferences persist; database file permissions restricted",async()=>{
  const r=await req("/api/prefs","PUT",{lang:"en",speaker:"neha",voiceLogEnabled:true});
  assert.equal(r.res.status,200);assert.equal(r.data.lang,"en");
- assert.equal(JSON.parse(fs.readFileSync(path.join(dir,"db.json"))).prefs.lang,"en");assert.equal(fs.statSync(path.join(dir,"db.json")).mode&0o777,0o600);
+ assert.equal(db().prefs.lang,"en");assert.equal(fs.statSync(path.join(dir,"db.sqlite")).mode&0o777,0o600);
 });
 test("task command creates real task and chat; list intent recognizes plural",async()=>{
  const r=await req("/api/command","POST",{text:"add task test project",lang:"en"});
@@ -124,7 +124,7 @@ test("database can reopen in independent process and retains notes/tasks",()=>{
  assert.equal(child.status,0,child.stderr);const data=JSON.parse(child.stdout);assert.ok(data.notes.some(n=>n.title.includes("time for lunch")));assert.ok(data.tasks.some(t=>t.title==="test project"));
 });
 test("export and clear personal records; logout invalidates session",async()=>{
- const r=await req("/api/export");assert.equal(r.data.schemaVersion,2);assert.ok(r.data.messages.length>0);assert.equal(r.data.password,undefined);
+ const r=await req("/api/export");assert.equal(r.data.schemaVersion,3);assert.ok(r.data.messages.length>0);assert.equal(r.data.password,undefined);
  assert.equal((await req("/api/voiceLog","DELETE",{})).res.status,200);assert.equal((await req("/api/voiceLog")).data.length,0);
  assert.equal((await req("/api/logout","POST",{})).res.status,200);assert.equal((await req("/api/export")).res.status,401);
 });

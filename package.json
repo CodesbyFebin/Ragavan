@@ -1,8 +1,8 @@
 {
   "name": "ragavan",
-  "version": "2.2.0",
+  "version": "3.0.0-rc1",
   "private": true,
-  "description": "Ragavan — Malayalam voice-assisted personal manager. React client + Node API + Sarvam Bulbul TTS proxy.",
+  "description": "Ragavan \u2014 Malayalam voice-assisted personal manager. React client + Node API + Sarvam Bulbul TTS proxy.",
   "workspaces": [
     "client",
     "server"

@@ -1,7 +1,7 @@
 # Ragavan · രാഘവൻ
 <img width="2240" height="1120" alt="readme-banner" src="https://github.com/user-attachments/assets/f92d797d-c1da-4e9c-8231-6a0a5dc51cc6" />
 
-**Ragavan 2.2 · Malayalam-first mood-aware personal voice companion.** Ragavan combines a hand-authored animated character with a persistent personal organizer and a deterministic multilingual command engine. Real optional server-side voice, LLM and home automation adapters have clear configuration and failure states.
+**Ragavan 3.0 RC1 · Malayalam-first mood-aware personal voice companion.** Ragavan combines a hand-authored animated character with a persistent personal organizer and a deterministic multilingual command engine. Real optional server-side voice, LLM and home automation adapters have clear configuration and failure states.
 <img width="576" height="1024" alt="ragavan-app" src="https://github.com/user-attachments/assets/68c40f1e-dc58-4728-bd87-ccdb531821b7" />
 
 ## Run locally
@@ -31,7 +31,11 @@ Open http://localhost:8787. Set a strong unique `RAGAVAN_PASSWORD` before exposi
 - **Manager:** search, create, edit, complete and delete tasks, reminders, dated events and notes; reminders/events accept local date and time, stored as UTC. Reports use configured timezone (default Asia/Kolkata).
 - **Realtime:** authenticated SSE pushes persisted reminders and hourly reports; reconnect reloads records. Opt-in Web Push can deliver generic background reminder notifications when the backend and browser push service are available.
 - **Voice:** browser speech synthesis and recognition, opt-in wake phrase, optional Sarvam Bulbul v3 text-to-speech and Saaras v4 speech-to-text with editable transcripts, bounded in-memory audio cache and stop playback. A browser may use network-backed recognition/synthesis, and microphone permission is required.
-- **Data control:** local JSON persistence, user-visible errors for failed mutations, voice transcript log opt-in, authenticated export and selective deletion.
+- **Data control:** SQLite persistence (`db.sqlite`, WAL, incremental transactions; a legacy `db.json` is migrated once with count verification and kept as a backup), user-visible errors for failed mutations, voice transcript log opt-in, authenticated export and selective deletion.
+- **Accounts and devices (RC1):** per-user logins (scrypt), device list with revocation, sessions and rate limits stored in SQLite so a restart does not sign you out. `RAGAVAN_PASSWORD` remains the bootstrap owner credential.
+- **Reminders (RC1):** a durable outbox — the fired flag, the chat message and one push row per device commit in the same transaction, so a crash cannot drop a due reminder.
+- **Approvals (RC1):** high-risk home actions (`lights off`, `music off`) wait for an explicit approve/deny call instead of running the moment they are understood.
+- **Scale (RC1):** collections paginate (`GET /api/<collection>?limit=&cursor=`) and no longer stop at 1,000 records; history retention is configurable and trimmed rows are archived rather than dropped.
 - **Optional smart home:** explicit commands `lights on`, `lights off`, `fan on`, `music off` or Home settings. Calls only configured entity IDs and allowlisted services. Service acknowledgement is not physical state verification.
 
 ## Optional providers (not required)
