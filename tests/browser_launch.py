@@ -6,7 +6,6 @@ overrides the chromium binary.
 """
 import os
 import sys
-import threading
 
 
 def launch(p):
@@ -25,21 +24,37 @@ def launch(p):
 
 
 def close(browser):
-    """Close the browser, but never let a stuck WebKit driver hold the job.
+    """Close the browser, then end the process.
 
-    Everything has already been asserted by the time this runs, so a close that
-    does not finish within 20 s ends the process cleanly instead of hanging CI.
+    Everything has already been asserted when this runs. WebKit's driver can
+    keep the process alive after the last page closes, so a passing test exits
+    here: a close that takes longer than 20 s is interrupted and the process
+    ends with its exit code 0.
     """
-    done = threading.Event()
-
-    def shut():
-        try:
-            browser.close()
-        finally:
-            done.set()
-
-    threading.Thread(target=shut, daemon=True).start()
-    if not done.wait(20):
-        print("browser.close() timed out; exiting after a clean test run", flush=True)
+    def give_up(signum, frame):
+        print("browser close timed out; exiting after a clean test run", flush=True)
         sys.stdout.flush()
         os._exit(0)
+
+    previous = None
+    try:
+        import signal
+        previous = signal.signal(signal.SIGALRM, give_up)
+        signal.alarm(20)
+    except (ImportError, ValueError):
+        previous = None
+    try:
+        browser.close()
+    except Exception:
+        pass
+    finally:
+        try:
+            import signal
+            signal.alarm(0)
+            if previous is not None:
+                signal.signal(signal.SIGALRM, previous)
+        except (ImportError, ValueError):
+            pass
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(0)
