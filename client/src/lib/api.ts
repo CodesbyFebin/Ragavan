@@ -36,11 +36,22 @@ function responseError(res:Response,path:string,epoch=generation){
  if(res.status===401&&path!=="/api/login"&&epoch===generation)authRequired();
  return res.json().catch(()=>({})).then(body=>new Error(body.error||"HTTP "+res.status));
 }
+/** AbortSignal.any() where available, with a manual fallback for older WebKit. */
+function anySignal(signals: AbortSignal[]): AbortSignal {
+ const anyFn=(AbortSignal as any).any;
+ if(typeof anyFn==="function")return anyFn.call(AbortSignal,signals);
+ const controller=new AbortController();
+ for(const s of signals){
+  if(s.aborted){controller.abort(s.reason);return controller.signal}
+  s.addEventListener("abort",()=>controller.abort(s.reason),{once:true});
+ }
+ return controller.signal;
+}
 function request(path:string,opts:RequestInit={}){
  const headers=new Headers(opts.headers);
  if(opts.body!==undefined&&!headers.has("Content-Type"))headers.set("Content-Type","application/json");
  if(remote()&&bearer)headers.set("Authorization","Bearer "+bearer);
- return fetch(url(path),{...opts,signal:opts.signal?AbortSignal.any([opts.signal,sessionAbort.signal]):sessionAbort.signal,headers,credentials:remote()?"omit":"same-origin",redirect:remote()?"error":"follow",cache:"no-store"});
+ return fetch(url(path),{...opts,signal:opts.signal?anySignal([opts.signal,sessionAbort.signal]):sessionAbort.signal,headers,credentials:remote()?"omit":"same-origin",redirect:remote()?"error":"follow",cache:"no-store"});
 }
 async function req<T=any>(path:string,opts:RequestInit={}):Promise<T>{
  const epoch=generation;
@@ -77,7 +88,7 @@ export const api={
  pushUnsubscribe:(endpoint:string)=>req("/api/push/unsubscribe",json("POST",{endpoint})),
  pushStatus:(endpoint:string)=>req<{subscribed:boolean}>("/api/push/status",json("POST",{endpoint})),
  pushTest:(endpoint:string)=>req("/api/push/test",json("POST",{endpoint})),
- transcribe:(audio:Blob,lang:string,signal?:AbortSignal)=>req<{transcript:string;language:string;model:string;elapsedMs:number}>("/api/stt/sarvam?lang="+encodeURIComponent(lang),{method:"POST",headers:{"Content-Type":audio.type},body:audio,signal:signal?AbortSignal.any([signal,AbortSignal.timeout(35000)]):AbortSignal.timeout(35000)}),
+ transcribe:(audio:Blob,lang:string,signal?:AbortSignal)=>req<{transcript:string;language:string;model:string;elapsedMs:number}>("/api/stt/sarvam?lang="+encodeURIComponent(lang),{method:"POST",headers:{"Content-Type":audio.type},body:audio,signal:signal?anySignal([signal,AbortSignal.timeout(35000)]):AbortSignal.timeout(35000)}),
  speechTest:()=>req<{transcript:string;expected:string;model:string;match:boolean;elapsedMs:number;source:string}>("/api/stt/test",{...json("POST"),signal:AbortSignal.timeout(60000)}),
  aiTest:()=>req<{provider:string;model:string;reply:string;elapsedMs:number}>("/api/ai/test",json("POST")),
  prefs:()=>req("/api/prefs"),
@@ -95,7 +106,7 @@ export const api={
  export:()=>req("/api/export"),
  async sarvamAudio(text:string,speaker:string,mood:string,lang:string,signal:AbortSignal):Promise<Blob>{
   const epoch=generation;
-  const res=await request("/api/tts/sarvam",{...json("POST",{text,speaker,mood,lang:lang==="en"?"en-IN":"ml-IN"}),signal:AbortSignal.any([signal,AbortSignal.timeout(30000)])});
+  const res=await request("/api/tts/sarvam",{...json("POST",{text,speaker,mood,lang:lang==="en"?"en-IN":"ml-IN"}),signal:anySignal([signal,AbortSignal.timeout(30000)])});
   if(!res.ok)throw await responseError(res,"/api/tts/sarvam",epoch);
   if(!res.headers.get("Content-Type")?.startsWith("audio/mpeg"))throw new Error("Voice server returned unexpected content");
   const blob=await res.blob();if(epoch!==generation||!blob.size||blob.size>8*1024*1024)throw new Error("Voice response rejected");return blob;
@@ -111,7 +122,7 @@ export const api={
    const connection=new AbortController();let watchdog:ReturnType<typeof setTimeout>;
    const arm=()=>{clearTimeout(watchdog);watchdog=setTimeout(()=>connection.abort(),45000)};arm();
    try{
-    const response=await request("/api/events/stream",{signal:AbortSignal.any([signal,connection.signal]),headers:{Accept:"text/event-stream"}});
+    const response=await request("/api/events/stream",{signal:anySignal([signal,connection.signal]),headers:{Accept:"text/event-stream"}});
     if(response.status===401){if(epoch===generation)authRequired();return}
     if(!response.ok||!response.body||!response.headers.get("Content-Type")?.includes("text/event-stream"))throw new Error("SSE unavailable");
     if(signal.aborted)return;

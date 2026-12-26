@@ -14,7 +14,7 @@ Copy .env.example to .env, set a strong RAGAVAN_PASSWORD. Run `docker compose up
 
 ## Backup and restore
 
-Stop the service before backing up DATA_DIR/db.json and, if established, DATA_DIR/push-private.json (includes private VAPID keys and device subscriptions); store backups encrypted with restricted access because they contain user messages and notes. Never share them publicly. Restore only a trusted backup while the server is stopped and keep the directory accessible to its runtime user. Malformed or unreadable JSON causes startup failure rather than silent loss. The app merges older v1 preferences with v2 defaults; backup first. Test restoration.
+Stop the service before backing up DATA_DIR (v3.0 RC1: db.sqlite plus its -wal/-shm files; a legacy db.json is imported once and kept as db.json.migrated-<timestamp>) and, if established, DATA_DIR/push-private.json (includes private VAPID keys and device subscriptions); store backups encrypted with restricted access because they contain user messages and notes. Never share them publicly. Restore only a trusted backup while the server is stopped and keep the directory accessible to its runtime user. Malformed or unreadable JSON causes startup failure rather than silent loss. The app merges older v1 preferences with v2 defaults; backup first. Test restoration.
 
 ## Limits
 

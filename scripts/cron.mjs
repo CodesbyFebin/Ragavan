@@ -14,5 +14,8 @@ try{
  const r=await fetch(origin.origin+"/api/cron/tick",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},body:"{}",redirect:"error",signal:AbortSignal.timeout(110000)});
  if(!r.ok)throw Error("HTTP "+r.status);
  const body=await r.json();if(body.ok!==true)throw Error("Invalid response");
- console.log("Ragavan reminder scheduler OK",new Date().toISOString());
+ const s=body.scheduler||{};
+ console.log("Ragavan reminder scheduler OK",new Date().toISOString(),
+  s.stale?"(warning: checkpoint looks stale)":"",`outbox pending=${s.outboxPending??"?"} dead=${s.outboxDead??"?"} failures=${s.consecutiveFailures??0}`);
+ if(s.consecutiveFailures>0)console.warn("Ragavan scheduler reports",s.consecutiveFailures,"consecutive failures; last error:",s.lastError||"unknown");
 }catch(e){console.error("Ragavan cron request failed:",e.message);process.exitCode=1}

@@ -36,7 +36,7 @@ test("managed Node launcher imports entry and starts protected Ragavan API", {ti
   assert.equal(session.headers.get("access-control-allow-origin"),headers.Origin);
   assert.deepEqual(await session.json(),{required:true,authenticated:false});
   assert.equal((await fetch(base+"/api/prefs",{headers})).status,401);
-  assert.ok(fs.existsSync(path.join(dir,"db.json")));
+  assert.ok(fs.existsSync(path.join(dir,"db.sqlite")));
  } finally {
   if(child.exitCode===null)child.kill("SIGTERM");
   const force=setTimeout(()=>child.kill("SIGKILL"),2500);force.unref();

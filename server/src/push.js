@@ -57,36 +57,16 @@ export async function testPush(endpoint){
  try{await send(sub,"ragavan-test",data.keys);return {accepted:true}}
  catch(e){if([404,410].includes(e.statusCode))unsubscribePush(sub.subscription.endpoint);throw error("Push service did not accept notification",502)}
 }
-// Enumerate due persisted reminders. Each device records acceptance separately.
-// Retry transient errors; after restart, pending deliveries are rediscovered.
-// A crash between provider acceptance and fsync can duplicate a delivery;
-// the service worker replaces notifications with the same stable tag.
-export function dispatchPush(now=Date.now(),deliver=send){
- if(running)return running;
- if(!state&&!fs.existsSync(file))return Promise.resolve();
- const work=async()=>{
-  const current=load();if(!current.subscriptions.length)return;
-  const due=db().reminders.filter(r=>r.fired&&!r.done&&r.firedAt&&Date.parse(r.at)>=now-DAY&&Date.parse(r.firedAt)<=now);
-  const expired=Object.keys(current.deliveries).filter(k=>current.deliveries[k].at<now-DAY);
-  if(expired.length){const next=structuredClone(load());for(const k of expired)delete next.deliveries[k];save(next)}
-  let count=0;
-  for(const reminder of due)for(const device of current.subscriptions){
-   if(count>=5)return;
-   if(device.since>Date.parse(reminder.firedAt)||!load().subscriptions.some(s=>s.id===device.id))continue;
-   // Recheck after any awaited send: a reminder may have been cancelled or edited.
-   if(!db().reminders.some(r=>r.id===reminder.id&&!r.done&&r.fired&&r.firedAt===reminder.firedAt))continue;
-   const tag="ragavan-"+hash(reminder.id+reminder.firedAt).slice(0,32),key=hash(tag+device.id);
-   const record=load().deliveries[key];if(record&&(record.accepted||record.next>now||record.attempts>=5))continue;
-   if(!record&&Object.keys(load().deliveries).length>=20000)return;
-   count++;let accepted=false,remove=false;
-   try{await deliver(device,tag,load().keys);accepted=true}catch(e){remove=[404,410].includes(e.statusCode)}
-   const next=structuredClone(load());
-   if(remove)next.subscriptions=next.subscriptions.filter(s=>s.id!==device.id);
-   const attempts=(record?.attempts||0)+1;
-   next.deliveries[key]={at:now,accepted,attempts,next:now+Math.min(3600000,30000*2**attempts)};
-   save(next);
-  }
- };
- running=work().finally(()=>{running=null});
- return running;
+/* The durable delivery queue lives in SQLite (`outbox`): the scheduler writes
+ * one row per (reminder, device) in the same transaction that marks the
+ * reminder fired. This module only sends one message to one device. */
+export function activeSubscriptions(){
+ if(!state&&!fs.existsSync(file))return [];
+ const current=load();
+ return current.subscriptions.map(s=>({id:s.id,subscription:s.subscription,since:s.since||0}));
+}
+export async function sendToSubscription(device,tag){
+ const data=load();
+ if(!data.subscriptions.some(s=>s.id===device.id))throw error("Device unsubscribed",410);
+ return send(device,tag,data.keys);
 }

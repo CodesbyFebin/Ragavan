@@ -1,6 +1,6 @@
 {
   "name": "ragavan-client",
-  "version": "2.2.0",
+  "version": "3.0.0-rc1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,6 +9,7 @@
     "preview": "vite preview --port 4173"
   },
   "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
     "@mlc-ai/web-llm": "^0.2.89",
     "lucide-react": "^0.462.0",
     "react": "^18.3.1",

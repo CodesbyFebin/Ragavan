@@ -5,6 +5,7 @@ The static site and API use distinct loopback hosts and fresh temporary data.
 No production keys or external services are used.
 """
 from playwright.sync_api import sync_playwright, expect
+from browser_launch import launch, close
 from pathlib import Path
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -37,9 +38,7 @@ def main():
                 except OSError:time.sleep(.2)
             else:raise RuntimeError("API failed to boot")
             with sync_playwright() as p:
-                browser=p.chromium.launch(headless=True,
-                    **({"executable_path":os.environ["RAGAVAN_CHROMIUM_PATH"]} if os.environ.get("RAGAVAN_CHROMIUM_PATH") else {}),
-                    args=["--no-sandbox","--disable-dev-shm-usage","--disable-gpu","--test-third-party-cookie-phaseout"])
+                browser=launch(p)
                 ctx=browser.new_context(viewport={"width":390,"height":844})
                 page=ctx.new_page()
                 errors=[]
@@ -77,7 +76,7 @@ def main():
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
                 assert not errors, errors
                 print("Pages-style cross-site browser PASS: endpoint screen, actual Sec-Fetch-Site cross-site, memory-only login, no cookies, tasks, live SSE, reload re-login, logout; zero page errors.")
-                browser.close()
+                close(browser)
         finally:
             server.terminate()
             server.wait(timeout=10)
