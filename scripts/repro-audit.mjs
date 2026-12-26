@@ -311,7 +311,7 @@ const record = (id, title, reproduced, evidence) => {
   const chromiumOnly = /playwright install[^\n]*chromium/.test(ci) && !/firefox/.test(ci);
   record("P2-13", "Automated browser CI covers Chromium only", chromiumOnly,
     chromiumOnly ? `.github/workflows/ci.yml installs only chromium and runs tests/browser_*.py against it`
-                 : `.github/workflows/ci.yml runs the browser suite on chromium and firefox and the offline-shell test on webkit`);
+                 : `.github/workflows/ci.yml runs the browser suite on chromium and firefox (webkit is not covered: Playwright WebKit cannot stream the app SSE connection)`);
 }
 {
   const sched = fs.readFileSync(path.join(ROOT, "server/src/scheduler.js"), "utf8");

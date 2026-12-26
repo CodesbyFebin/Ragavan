@@ -30,7 +30,7 @@ node scripts/repro-audit.mjs          # prints REPRODUCED / NOT REPRODUCED per f
 | P1-10 | Device commands execute without a separate approval stage | "lights off" reached HA immediately; `/api/approvals` 404 | **fixed** — risk-based approvals |
 | P2-11 | Browser inference requires WebGPU | `llm.ts` refuses without a WebGPU adapter | **fixed** — CPU/WebAssembly fallback (transformers.js, 4-bit ONNX) |
 | P2-12 | Service worker does not cache the app for offline use | `sw.js` has no fetch handler | **fixed** — versioned app-shell cache, `/api/` never cached |
-| P2-13 | Browser CI covers Chromium only | `ci.yml` installs chromium only | **fixed** — chromium + firefox run the full browser suite; webkit runs the offline-shell test |
+| P2-13 | Browser CI covers Chromium only | `ci.yml` installs chromium only | **fixed** — full browser suite on chromium and firefox; WebKit not covered (see 3a) |
 | P2-14 | Scheduling depends on process availability and cron | in-process `setInterval` + external cron, no health signal | **fixed** — persisted checkpoints, boot recovery, `stale` health + cron reporting |
 
 ## 2. What changed
@@ -100,7 +100,7 @@ node scripts/repro-audit.mjs          # prints REPRODUCED / NOT REPRODUCED per f
 | `python tests/browser_smoke.py` | PASS — login, SSE, command, manager, mood, memory, reload, export, logout, zero page errors |
 | `python tests/browser_accessibility.py` | PASS — no axe WCAG A/AA violations, service-worker push handler |
 | `python tests/browser_online.py` | PASS — cross-site Pages session, no cookies, live SSE |
-| `python tests/browser_offline.py` | PASS on chromium (CI also runs it on webkit) — shell cached, no `/api/` cached, page opens with the network off |
+| `python tests/browser_offline.py` | PASS on chromium — shell cached, no `/api/` cached, page opens with the network off |
 | Engine tab in headless Chromium (no WebGPU adapter) | shows the CPU/WebAssembly fallback and “Load model” is enabled |
 | Concurrency test | two processes × 30 transactions → 60 rows, no `database is locked` |
 | Crash-recovery test | process exits mid-delivery → outbox row still `pending` → next process delivers it |
@@ -129,14 +129,17 @@ approval approve/deny/replay/expire, scheduler health.
   `tests/browser_offline.py` proves it: service worker active, shell cached, no API
   response cached, page reloads with the network switched off.
 - **P2-13 — browser matrix** (`tests/browser_launch.py`, `ci.yml`): the browser tests take
-  `RAGAVAN_BROWSER` (`chromium` default, `firefox`, `webkit`). CI runs the full suite
-  (smoke, accessibility, online, offline) on **chromium and firefox**, and a separate
-  WebKit job runs the offline-shell test. Playwright's WebKit build does not stream the
-  SSE connection the app relies on, so the smoke test is not run there — the app shows
-  “Reconnecting” and the test cannot complete. The accessibility test attaches to the
-  app's own worker (`navigator.serviceWorker.ready`) and skips worker-side evaluation
-  outside Chromium, where Playwright does not expose it. The client also gained an
-  `AbortSignal.any` fallback for older WebKit.
+  `RAGAVAN_BROWSER` (`chromium` default, `firefox`, `webkit`) and CI runs the full suite
+  (smoke, accessibility, online, offline) on **chromium and firefox**. The accessibility
+  test attaches to the app's own worker (`navigator.serviceWorker.ready`) and skips
+  worker-side evaluation outside Chromium, where Playwright does not expose it. The
+  client also gained an `AbortSignal.any` fallback for older WebKit.
+  **WebKit is not covered:** Playwright's WebKit build on Linux cannot stream the SSE
+  connection the app relies on (the app stays on “Reconnecting” after sign-in, so the
+  smoke and accessibility tests fail there) and cannot reload from a service-worker
+  cache while offline (“WebKit encountered an internal error”), so the offline test
+  fails there too. The matrix therefore covers chromium and firefox; WebKit remains
+  unverified.
 - **P2-14 — scheduler health** (`server/src/scheduler.js`, `scripts/cron.mjs`):
   `schedulerHealth()` adds `intervalMs`, `staleAfterMs` and `stale` (no tick for three
   intervals ⇒ stale), the cron response carries the health snapshot and `cron.mjs`
@@ -152,6 +155,6 @@ approval approve/deny/replay/expire, scheduler health.
   downloaded in this sandbox (huggingface.co is not reachable from it): the first real
   generation on CPU, and its speed, are unverified here. Locally this branch was checked
   on chromium only; CI covers chromium and firefox, and WebKit only for the offline shell.
-- WebKit is not covered by the full browser smoke test (see P2-13 above).
+- WebKit is not covered by CI: Playwright's WebKit build fails after sign-in (SSE streaming) and offline reload (service-worker navigation), see P2-13 above.
 - Hostinger storage durability and real Sarvam/HA production calls were not re-verified
   here; CI runs the suite, the contract tests use local stub servers.
