@@ -142,6 +142,17 @@ test("two processes writing at the same time do not lose updates", async () => {
   fs.rmSync(concurrentDir, { recursive: true, force: true });
 });
 
+test("two processes opening a fresh data directory at once both start", async () => {
+  const freshDir = fs.mkdtempSync(path.join(os.tmpdir(), "ragavan-rc1-fresh-"));
+  const code = `const {transaction}=await import("./server/src/db.js");transaction(d=>{d.tasks.push({id:process.env.PID+"-x",title:"t"})});console.log("ok")`;
+  const [a, b] = await Promise.all([child(code, { DATA_DIR: freshDir, PID: "a" }), child(code, { DATA_DIR: freshDir, PID: "b" })]);
+  assert.equal(a.status, 0, a.err);
+  assert.equal(b.status, 0, b.err);
+  const count = await child(`const {db}=await import("./server/src/db.js");console.log(db().tasks.length)`, { DATA_DIR: freshDir });
+  assert.equal(Number(count.out.split("\n").pop()), 2);
+  fs.rmSync(freshDir, { recursive: true, force: true });
+});
+
 /* ======================= pagination + no 1,000 cap (P1-8) ======================= */
 test("collections paginate and no longer stop at 1,000 records", async () => {
   transaction((d) => { for (let i = 0; i < 1000; i++) d.tasks.push({ id: "p" + i, title: "seed " + i, done: false, createdAt: new Date(Date.now() - (2000 - i) * 1000).toISOString() }); });

@@ -175,9 +175,14 @@ function importLegacyJson() {
 
   connection.exec("BEGIN IMMEDIATE");
   try {
+    // Another process may have finished the import while this one waited for the write lock.
+    if (readMeta("legacy_imported")) {
+      connection.exec("ROLLBACK");
+      return null;
+    }
     stmt("INSERT INTO prefs (id, data, updated_at) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at")
       .run(JSON.stringify(prefs), nowIso());
-    const insert = stmt("INSERT INTO items (collection, id, created_at, updated_at, at, done, data) VALUES (?, ?, ?, ?, ?, ?, ?)");
+    const insert = stmt("INSERT OR IGNORE INTO items (collection, id, created_at, updated_at, at, done, data) VALUES (?, ?, ?, ?, ?, ?, ?)");
     for (const name of COLLECTIONS) {
       for (const item of existing[name] || []) {
         if (!item || typeof item !== "object") throw new Error(`Invalid ${name} item in legacy database`);
@@ -206,9 +211,9 @@ function importLegacyJson() {
 }
 
 function seedIfEmpty() {
-  if (!stmt("SELECT 1 AS x FROM prefs WHERE id = 1").get()) {
-    stmt("INSERT INTO prefs (id, data, updated_at) VALUES (1, ?, ?)").run(JSON.stringify(seedPrefs()), nowIso());
-  }
+  // Two processes can open a fresh database at the same moment: let the
+  // database settle the race instead of failing on a UNIQUE constraint.
+  stmt("INSERT INTO prefs (id, data, updated_at) VALUES (1, ?, ?) ON CONFLICT(id) DO NOTHING").run(JSON.stringify(seedPrefs()), nowIso());
   if (!readMeta("schema_version")) metaSet("schema_version", String(SCHEMA_VERSION));
 }
 
@@ -233,8 +238,8 @@ function open() {
     throw new Error("Unsupported database schema; restore a compatible backup.");
   }
   if (!readMeta("legacy_imported")) {
-    if (fs.existsSync(legacyFile)) importLegacyJson();
-    metaSet("legacy_imported", nowIso());
+    const imported = fs.existsSync(legacyFile) ? importLegacyJson() : null;
+    if (imported !== null || !fs.existsSync(legacyFile)) metaSet("legacy_imported", nowIso());
   }
   if (!existed) { /* freshly created */ }
   seedIfEmpty();
