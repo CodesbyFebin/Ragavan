@@ -8,7 +8,7 @@ Verifies that the shell is cached and the app still opens with the network
 off, and that API responses are never cached.
 """
 from playwright.sync_api import sync_playwright, expect
-from browser_launch import launch
+from browser_launch import launch, close
 from pathlib import Path
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -67,7 +67,7 @@ def main():
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
                 assert not errors, errors
                 print("Offline shell PASS: service worker active, shell cached, no API cached, app opens with the network off; zero page errors.")
-                browser.close()
+                close(browser)
         finally:
             static.shutdown()
             static.server_close()

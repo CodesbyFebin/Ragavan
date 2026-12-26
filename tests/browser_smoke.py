@@ -1,5 +1,5 @@
 from playwright.sync_api import sync_playwright,expect
-from browser_launch import launch
+from browser_launch import launch, close
 import os, subprocess, tempfile, time, urllib.request, socket
 from pathlib import Path
 def smoke(base):
@@ -63,7 +63,7 @@ def smoke(base):
   expect(page.get_by_label("Access password")).to_be_visible()
   assert not errors,errors
   print("Browser smoke PASS: login, authenticated SSE, command, persistent manager, appearance, mood, memory, reload, responsive layout, export, logout; zero page errors.")
-  browser.close()
+  close(browser)
 if __name__=="__main__":
     root=Path(__file__).resolve().parents[1]
     with socket.socket() as sock:

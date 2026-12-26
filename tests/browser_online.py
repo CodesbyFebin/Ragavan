@@ -5,7 +5,7 @@ The static site and API use distinct loopback hosts and fresh temporary data.
 No production keys or external services are used.
 """
 from playwright.sync_api import sync_playwright, expect
-from browser_launch import launch
+from browser_launch import launch, close
 from pathlib import Path
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -76,7 +76,7 @@ def main():
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
                 assert not errors, errors
                 print("Pages-style cross-site browser PASS: endpoint screen, actual Sec-Fetch-Site cross-site, memory-only login, no cookies, tasks, live SSE, reload re-login, logout; zero page errors.")
-                browser.close()
+                close(browser)
         finally:
             server.terminate()
             server.wait(timeout=10)

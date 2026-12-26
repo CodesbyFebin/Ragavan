@@ -1,6 +1,6 @@
 """Automated WCAG A/AA checks in Chromium; not a substitute for manual AT testing."""
 from playwright.sync_api import sync_playwright, expect
-from browser_launch import launch
+from browser_launch import launch, close
 import os, subprocess, tempfile, time, urllib.request, socket
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
@@ -48,18 +48,23 @@ def smoke(base):
   # without requiring external push permissions.
   service=page.evaluate("""async()=>{const r=await navigator.serviceWorker.ready;return r.scope}""")
   assert service==base+"/"
-  for _ in range(100):
-   if context.service_workers: break
-   page.wait_for_timeout(100)
-  assert context.service_workers,"service worker not attached to the context"
-  worker=context.service_workers[0]
-  result=worker.evaluate("""async()=>{let call=null;const original=self.registration.showNotification;try{self.registration.showNotification=async(title,options)=>{call={title,body:options.body,tag:options.tag}};self.dispatchEvent(new PushEvent('push',{data:'{"tag":"ragavan-test","title":"Private text"}'}));await Promise.resolve();return call}finally{self.registration.showNotification=original}}""")
-  assert result=={"title":"Ragavan notification test","body":"Open Ragavan to view your organizer.","tag":"ragavan-test"},result
-  print("Service worker push handler requested generic notification (local injection, not external delivery)",flush=True)
+  # Evaluating inside the worker (synthetic push event) is only exposed by
+  # Playwright on Chromium; Firefox and WebKit still run the rest of the audit.
+  if os.environ.get("RAGAVAN_BROWSER","chromium").lower()=="chromium":
+   for _ in range(100):
+    if context.service_workers: break
+    page.wait_for_timeout(100)
+   assert context.service_workers,"service worker not attached to the context"
+   worker=context.service_workers[0]
+   result=worker.evaluate("""async()=>{let call=null;const original=self.registration.showNotification;try{self.registration.showNotification=async(title,options)=>{call={title,body:options.body,tag:options.tag}};self.dispatchEvent(new PushEvent('push',{data:'{"tag":"ragavan-test","title":"Private text"}'}));await Promise.resolve();return call}finally{self.registration.showNotification=original}}""")
+   assert result=={"title":"Ragavan notification test","body":"Open Ragavan to view your organizer.","tag":"ragavan-test"},result
+   print("Service worker push handler requested generic notification (local injection, not external delivery)",flush=True)
+  else:
+   print("Service worker push injection skipped: Playwright exposes worker evaluation on Chromium only",flush=True)
   assert not errors,errors
   assert good,"Automated accessibility violations found"
   print("Keyboard focus return, mobile width, service-worker registration: PASS",flush=True)
-  browser.close()
+  close(browser)
 if __name__=="__main__":
  with socket.socket() as sock:sock.bind(("127.0.0.1",0));port=sock.getsockname()[1]
  base=f"http://127.0.0.1:{port}"
