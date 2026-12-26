@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        browser: [chromium, firefox, webkit]
+        browser: [chromium, firefox]
     env:
       RAGAVAN_BROWSER: ${{ matrix.browser }}
     steps:
@@ -49,4 +49,31 @@ jobs:
           VITE_API_URL: ''
         run: npm run build
       - run: timeout 300 python tests/browser_online.py
+      - run: timeout 300 python tests/browser_offline.py
+
+  browser-webkit:
+    # Playwright's WebKit build does not stream the SSE connection the app
+    # relies on, so the full smoke test is not run there. The offline shell and
+    # the accessibility audit are.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      RAGAVAN_BROWSER: webkit
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: python -m pip install playwright==1.62.0
+      - run: python -m playwright install --with-deps webkit
+      - name: Build Pages client without a configured backend
+        env:
+          VITE_BASE: /Ragavan/
+          VITE_API_URL: ''
+        run: npm run build
       - run: timeout 300 python tests/browser_offline.py

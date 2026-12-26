@@ -308,10 +308,10 @@ const record = (id, title, reproduced, evidence) => {
 }
 {
   const ci = fs.readFileSync(path.join(ROOT, ".github/workflows/ci.yml"), "utf8");
-  const chromiumOnly = /playwright install[^\n]*chromium/.test(ci) && !/firefox|webkit/.test(ci);
+  const chromiumOnly = /playwright install[^\n]*chromium/.test(ci) && !/firefox/.test(ci);
   record("P2-13", "Automated browser CI covers Chromium only", chromiumOnly,
     chromiumOnly ? `.github/workflows/ci.yml installs only chromium and runs tests/browser_*.py against it`
-                 : `.github/workflows/ci.yml runs the browser tests as a matrix over chromium, firefox and webkit`);
+                 : `.github/workflows/ci.yml runs the browser suite on chromium and firefox and the offline-shell test on webkit`);
 }
 {
   const sched = fs.readFileSync(path.join(ROOT, "server/src/scheduler.js"), "utf8");
