@@ -1,9 +1,10 @@
 from playwright.sync_api import sync_playwright,expect
+from browser_launch import launch
 import os, subprocess, tempfile, time, urllib.request, socket
 from pathlib import Path
 def smoke(base):
  with sync_playwright() as p:
-  browser=p.chromium.launch(headless=True, **({"executable_path":os.environ["RAGAVAN_CHROMIUM_PATH"]} if os.environ.get("RAGAVAN_CHROMIUM_PATH") else {}), args=["--no-sandbox","--disable-dev-shm-usage","--disable-gpu"])
+  browser=launch(p)
   page=browser.new_page(viewport={"width":1440,"height":900})
   errors=[]
   page.on("pageerror", lambda e: errors.append(str(e)))

@@ -11,3 +11,4 @@ server/data/*
 *.tsbuildinfo
 playwright-report
 test-results
+__pycache__/

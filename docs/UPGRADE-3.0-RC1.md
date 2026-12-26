@@ -10,7 +10,7 @@ It adds no new product features and no new hosting dependency.
 
 `scripts/repro-audit.mjs` reproduces each finding against the real modules and a
 throwaway `DATA_DIR` (it is evidence, not a re-implementation). On `main` it reports
-**14/14 reproduced**; on this branch **3/14** — the three P2 items RC1 does not touch.
+**14/14 reproduced**; on this branch **0/14**.
 
 ```sh
 node scripts/repro-audit.mjs          # prints REPRODUCED / NOT REPRODUCED per finding
@@ -28,10 +28,10 @@ node scripts/repro-audit.mjs          # prints REPRODUCED / NOT REPRODUCED per f
 | P1-8 | Organizer collections have a fixed 1,000-record limit | task #1001 → 409, list returns the whole array | **fixed** — no cap, `?limit=&cursor=` pagination |
 | P1-9 | Authenticated API requests also trigger scheduler work | a due reminder fired on a plain `GET /api/prefs` | **fixed** — tick only from timer, cron and the reminder write hook |
 | P1-10 | Device commands execute without a separate approval stage | "lights off" reached HA immediately; `/api/approvals` 404 | **fixed** — risk-based approvals |
-| P2-11 | Browser inference requires WebGPU | `llm.ts` refuses without a WebGPU adapter | not in RC1 (RC2) |
-| P2-12 | Service worker does not cache the app for offline use | `sw.js` has no fetch handler | not in RC1 (RC5) |
-| P2-13 | Browser CI covers Chromium only | `ci.yml` installs chromium only | not in RC1 (RC6) |
-| P2-14 | Scheduling depends on process availability and cron | in-process `setInterval` + external cron, no health signal | **partly** — persisted checkpoints, recovery on boot, `GET /api/scheduler/health`; Hostinger cron still the external trigger |
+| P2-11 | Browser inference requires WebGPU | `llm.ts` refuses without a WebGPU adapter | **fixed** — CPU/WebAssembly fallback (transformers.js, 4-bit ONNX) |
+| P2-12 | Service worker does not cache the app for offline use | `sw.js` has no fetch handler | **fixed** — versioned app-shell cache, `/api/` never cached |
+| P2-13 | Browser CI covers Chromium only | `ci.yml` installs chromium only | **fixed** — matrix over chromium, firefox, webkit |
+| P2-14 | Scheduling depends on process availability and cron | in-process `setInterval` + external cron, no health signal | **fixed** — persisted checkpoints, boot recovery, `stale` health + cron reporting |
 
 ## 2. What changed
 
@@ -94,10 +94,14 @@ node scripts/repro-audit.mjs          # prints REPRODUCED / NOT REPRODUCED per f
 
 | Check | Result |
 |---|---|
-| `npm test` (`node --test tests/*.test.js`) | 67 passed, 0 failed (53 existing + 14 new in `tests/rc1.test.js`) |
-| `scripts/repro-audit.mjs` | 3/14 still reproduced — only P2-11, P2-12, P2-13 |
+| `npm test` (`node --test tests/*.test.js`) | 67 passed, 0 failed (53 existing + 14 new in `tests/rc1.test.js`, including scheduler staleness) |
+| `scripts/repro-audit.mjs` | 0/14 reproduced |
 | `npm run build` + `npm run check:bundle` | bundle built; 73,626 gzip bytes (budget 102,400) |
 | `python tests/browser_smoke.py` | PASS — login, SSE, command, manager, mood, memory, reload, export, logout, zero page errors |
+| `python tests/browser_accessibility.py` | PASS — no axe WCAG A/AA violations, service-worker push handler |
+| `python tests/browser_online.py` | PASS — cross-site Pages session, no cookies, live SSE |
+| `python tests/browser_offline.py` | PASS — shell cached, no `/api/` cached, page opens with the network off |
+| Engine tab in headless Chromium (no WebGPU adapter) | shows the CPU/WebAssembly fallback and “Load model” is enabled |
 | Concurrency test | two processes × 30 transactions → 60 rows, no `database is locked` |
 | Crash-recovery test | process exits mid-delivery → outbox row still `pending` → next process delivers it |
 | Restart test | same session cookie → 200 after restart; hourly checkpoint survives restart |
@@ -108,13 +112,40 @@ retention + archive, no scheduler work on reads, persisted hourly checkpoint, ou
 crash recovery, retry/backoff/dead-letter, durable sessions, users/devices/revocation,
 approval approve/deny/replay/expire, scheduler health.
 
+## 3a. P2 follow-up in the same branch
+
+- **P2-11 — CPU/WebAssembly fallback** (`client/src/lib/llm.ts`, `client/src/App.tsx`):
+  `availableBackend()` returns `webgpu` when an adapter exists and otherwise `wasm`;
+  the wasm path loads `@huggingface/transformers` lazily (4-bit ONNX twin of the selected
+  model, `device: "wasm"`, `dtype: "q4"`) and the same `browserChat()` API serves both.
+  The engine tab no longer disables “Load model” without a GPU — it says the model will
+  run on the CPU and enables the button. The 579 kB gzip fallback chunk is a dynamic
+  import; the initial bundle stays 70 kB gzip (budget 102 kB).
+- **P2-12 — offline app shell** (`client/public/sw.js`, `client/src/lib/offline.ts`):
+  the worker is registered on load, caches `index.html` plus the hashed JS/CSS/icons it
+  references (versioned `ragavan-shell-v1`, old versions deleted on activate), serves
+  navigation network-first with a cached fallback, assets cache-first, and **never**
+  caches anything under `/api/` or another origin. Push handlers are unchanged.
+  `tests/browser_offline.py` proves it: service worker active, shell cached, no API
+  response cached, page reloads with the network switched off.
+- **P2-13 — browser matrix** (`tests/browser_launch.py`, `ci.yml`): the three browser
+  tests take `RAGAVAN_BROWSER` (`chromium` default, `firefox`, `webkit`) and CI runs the
+  job as a 3-way matrix. The accessibility test now attaches to the already-registered
+  worker (`navigator.serviceWorker.ready`) instead of registering a second one.
+- **P2-14 — scheduler health** (`server/src/scheduler.js`, `scripts/cron.mjs`):
+  `schedulerHealth()` adds `intervalMs`, `staleAfterMs` and `stale` (no tick for three
+  intervals ⇒ stale), the cron response carries the health snapshot and `cron.mjs`
+  prints pending/dead outbox rows, consecutive failures and the last error.
+
 ## 4. Not in RC1 (planned, not claimed)
 
-- P2-11 WASM/CPU inference fallback (RC2), P2-12 offline PWA caching (RC5),
-  P2-13 Firefox/WebKit browser CI (RC6).
 - No multi-tenant isolation: accounts are per user on one deployment, not separate data
   silos. Every user sees the same organizer — that is unchanged from v2.
 - The Malayalam benchmark, private RAG, daily briefing, MCP tools, sync and the rest of the
   3.0 module list are RC2–RC5 work and are not implemented here.
+- The CPU/WebAssembly model path is wired and the tab reports it, but no model was
+  downloaded in this sandbox (huggingface.co is not reachable from it): the first real
+  generation on CPU, and its speed, are unverified here. CI runs the browser suite on
+  chromium, firefox and webkit; this branch was checked locally on chromium only.
 - Hostinger storage durability and real Sarvam/HA production calls were not re-verified
   here; CI runs the suite, the contract tests use local stub servers.

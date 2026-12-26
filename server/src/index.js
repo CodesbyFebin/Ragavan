@@ -109,7 +109,7 @@ export function createApp(){
   throttle(req,"cron",12);
   if(req.get("origin")||!validCronToken(req.get("authorization")))throw error("Scheduler authorization required",401);
   const result=await tick();if(result===false)throw error("Reminder worker failed",503);
-  res.json({ok:true});
+  res.json({ok:true,scheduler:schedulerHealth()});
  }));
  app.use("/api",(req,res,next)=>{
   const session=sessionOf(req);

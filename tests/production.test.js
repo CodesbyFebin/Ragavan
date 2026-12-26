@@ -130,6 +130,6 @@ test("cron is a narrow service credential, not a user session or query-string se
  assert.equal((await call({Authorization:"Bearer "+token})).status,401);
  assert.equal((await call({Authorization:"Bearer "+key,Origin:origin})).status,401);
  assert.equal((await call({},"?key="+key)).status,401);
- assert.deepEqual(await (await call({Authorization:"Bearer "+key})).json(),{ok:true});
+ const cronBody=await (await call({Authorization:"Bearer "+key})).json();assert.equal(cronBody.ok,true);assert.equal(typeof cronBody.scheduler.outboxPending,"number");
  assert.equal((await fetch(base+"/api/export",{headers:{Authorization:"Bearer "+key}})).status,401);
 });

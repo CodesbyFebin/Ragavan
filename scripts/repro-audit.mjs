@@ -294,29 +294,33 @@ const record = (id, title, reproduced, evidence) => {
 /* ---------- P2 static findings ---------- */
 {
   const llm = fs.readFileSync(path.join(ROOT, "client/src/lib/llm.ts"), "utf8");
-  const gpuOnly = /requestAdapter/.test(llm) && !/wasm/i.test(llm);
+  const gpuOnly = /requestAdapter/.test(llm) && !/@huggingface\/transformers|device:\s*"wasm"/.test(llm);
   record("P2-11", "Browser inference requires WebGPU", gpuOnly,
-    `client/src/lib/llm.ts refuses to start without a WebGPU adapter (hasWebGPU()/requestAdapter) and has no WASM/CPU fallback path`);
+    gpuOnly ? `client/src/lib/llm.ts refuses to start without a WebGPU adapter (hasWebGPU()/requestAdapter) and has no WASM/CPU fallback path`
+            : `client/src/lib/llm.ts picks WebGPU when an adapter exists and otherwise loads a 4-bit ONNX model through transformers.js on the CPU/WebAssembly`);
 }
 {
   const sw = fs.readFileSync(path.join(ROOT, "client/public/sw.js"), "utf8");
-  const noFetch = !/addEventListener\(\s*["']fetch["']/.test(sw) && !/caches\./.test(sw);
+  const noFetch = !/addEventListener\(\s*["']fetch["']/.test(sw) || !/caches\./.test(sw);
   record("P2-12", "Service worker does not provide offline application caching", noFetch,
-    `client/public/sw.js has no fetch handler and never touches caches (${sw.length} bytes: push + notificationclick only)`);
+    noFetch ? `client/public/sw.js has no fetch handler and never touches caches (${sw.length} bytes: push + notificationclick only)`
+            : `client/public/sw.js caches the app shell (index.html, hashed JS/CSS, icons) and never caches /api/ responses`);
 }
 {
   const ci = fs.readFileSync(path.join(ROOT, ".github/workflows/ci.yml"), "utf8");
   const chromiumOnly = /playwright install[^\n]*chromium/.test(ci) && !/firefox|webkit/.test(ci);
   record("P2-13", "Automated browser CI covers Chromium only", chromiumOnly,
-    `.github/workflows/ci.yml installs only chromium and runs tests/browser_*.py against it`);
+    chromiumOnly ? `.github/workflows/ci.yml installs only chromium and runs tests/browser_*.py against it`
+                 : `.github/workflows/ci.yml runs the browser tests as a matrix over chromium, firefox and webkit`);
 }
 {
   const sched = fs.readFileSync(path.join(ROOT, "server/src/scheduler.js"), "utf8");
-  const inProcess = /setInterval\(/.test(sched) && !/lastTick|scheduler.*health/i.test(sched);
+  const inProcess = /setInterval\(/.test(sched) && !/lastTickAt|staleAfterMs/i.test(sched);
   const idx = fs.readFileSync(path.join(ROOT, "server/src/index.js"), "utf8");
-  const noHealth = !/\/api\/[a-z/-]*(scheduler|health)[a-z/-]*/i.test(idx) || !/lastTick|checkpoint/i.test(idx + sched);
+  const noHealth = !/api\/scheduler\/health/.test(idx);
   record("P2-14", "Hostinger scheduling depends on process availability and cron", inProcess && noHealth,
-    `the scheduler is a setInterval in the web process plus an external /api/cron/tick; no persisted checkpoint and no scheduler health route exist to show whether ticks are running`);
+    inProcess && noHealth ? `the scheduler is a setInterval in the web process plus an external /api/cron/tick; no persisted checkpoint and no scheduler health route exist to show whether ticks are running`
+                          : `checkpoints and the hourly boundary are stored in the database, a boot tick recovers missed reminders, and GET /api/scheduler/health reports lastTickAt, stale, outbox and failures (cron still triggers the tick)`);
 }
 
 const json = process.argv.includes("--json");

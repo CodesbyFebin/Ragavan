@@ -405,4 +405,11 @@ test("scheduler health is persisted and reported", async () => {
   assert.equal(typeof health.data.consecutiveFailures, "number");
   const direct = schedulerHealth();
   assert.ok(direct.lastHour, "the hourly checkpoint is stored in the database");
+  assert.equal(health.data.stale, false, "a fresh tick is not stale");
+  // a scheduler that stopped ticking (timer died, process suspended, cron silent) is reported as stale
+  sqlite().prepare("UPDATE meta SET value = ? WHERE key = 'scheduler.lastTickAt'").run(new Date(Date.now() - 10 * 60000).toISOString());
+  const stale = await call("/api/scheduler/health");
+  assert.equal(stale.data.stale, true);
+  await tick(new Date());
+  assert.equal((await call("/api/scheduler/health")).data.stale, false, "one tick clears the stale flag");
 });

@@ -122,13 +122,22 @@ function recordHealth(now, failure) {
   }
 }
 
-export function schedulerHealth() {
+export function schedulerHealth(now = Date.now()) {
   const db = sqlite();
   const pending = db.prepare("SELECT COUNT(*) AS n FROM outbox WHERE status = 'pending'").get().n;
   const dead = db.prepare("SELECT COUNT(*) AS n FROM outbox WHERE status = 'dead'").get().n;
   const oldest = db.prepare("SELECT MIN(next_attempt_at) AS at FROM outbox WHERE status = 'pending'").get().at;
+  const intervalMs = Number(process.env.RAGAVAN_SCHEDULER_INTERVAL_MS || 15000);
+  const lastTickAt = metaGet("scheduler.lastTickAt");
+  // A scheduler that has not ticked for three intervals is not running: the
+  // timer died, the process was suspended, or cron is not calling in.
+  const staleAfterMs = Math.max(intervalMs * 3, 45000);
+  const stale = !lastTickAt || now - Date.parse(lastTickAt) > staleAfterMs;
   return {
-    lastTickAt: metaGet("scheduler.lastTickAt"),
+    lastTickAt,
+    intervalMs,
+    staleAfterMs,
+    stale,
     lastHour: metaGet("scheduler.lastHour"),
     lastError: metaGet("scheduler.lastError"),
     lastErrorAt: metaGet("scheduler.lastErrorAt"),
